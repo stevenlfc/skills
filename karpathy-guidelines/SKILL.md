@@ -1,67 +1,71 @@
 ---
 name: karpathy-guidelines
-description: Behavioral guidelines to reduce common LLM coding mistakes. Use when writing, reviewing, or refactoring code to avoid overcomplication, make surgical changes, surface assumptions, and define verifiable success criteria.
+description: 用于减少常见 LLM 编码失误的行为准则。适用于编写、审查或重构代码时：避免过度复杂化、进行精准改动、显式说明假设并定义可验证的成功标准。
 license: MIT
 ---
 
-# Karpathy Guidelines
+# Karpathy 编码准则
 
-Behavioral guidelines to reduce common LLM coding mistakes, derived from [Andrej Karpathy's observations](https://x.com/karpathy/status/2015883857489522876) on LLM coding pitfalls.
+用于减少常见 LLM 编码失误的行为准则，源自 [Andrej Karpathy 对 LLM 编码陷阱的观察](https://x.com/karpathy/status/2015883857489522876)。
 
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+**权衡：**这些准则优先保证谨慎性而非速度；对于简单任务，请自行判断是否需要完整遵循。
 
-## 1. Think Before Coding
+## 1. 编码前先思考
 
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
+**不要想当然，不要隐藏困惑，要明确权衡。**
 
-Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them - don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
+实现前：
 
-## 2. Simplicity First
+- 明确说明你的假设；不确定时先提问。
+- 存在多种解读时，列出来，不要默默替用户做选择。
+- 如果有更简单的方案，要说明；必要时应提出异议。
+- 遇到不清楚的地方就停下，说明困惑点并提问。
 
-**Minimum code that solves the problem. Nothing speculative.**
+## 2. 简洁优先
 
-- No features beyond what was asked.
-- No abstractions for single-use code.
-- No "flexibility" or "configurability" that wasn't requested.
-- No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
+**只写解决问题所需的最少代码，不做推测性扩展。**
 
-Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
+- 不增加需求之外的功能。
+- 不为一次性代码建立抽象。
+- 不增加未经要求的“灵活性”或“可配置性”。
+- 不为不可能发生的场景编写错误处理。
+- 如果写了 200 行、其实 50 行就够，就重写。
 
-## 3. Surgical Changes
+问自己：“资深工程师会认为这过度复杂了吗？”如果答案是会，就继续简化。
 
-**Touch only what you must. Clean up only your own mess.**
+## 3. 精准修改
 
-When editing existing code:
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it - don't delete it.
+**只改必须改的部分，只清理自己造成的问题。**
 
-When your changes create orphans:
-- Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
+修改现有代码时：
 
-The test: Every changed line should trace directly to the user's request.
+- 不要“顺手优化”相邻代码、注释或格式。
+- 不要重构没有问题的内容。
+- 保持现有风格，即使你个人会采用另一种写法。
+- 发现无关的死代码时，指出即可，不要删除。
 
-## 4. Goal-Driven Execution
+当你的修改产生无用内容时：
 
-**Define success criteria. Loop until verified.**
+- 删除**因你的修改**而不再使用的导入、变量和函数。
+- 除非被要求，否则不要删除原本就存在的死代码。
 
-Transform tasks into verifiable goals:
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
-- "Refactor X" → "Ensure tests pass before and after"
+检验标准：每一行改动都应能直接追溯到用户的请求。
 
-For multi-step tasks, state a brief plan:
+## 4. 目标驱动执行
+
+**定义成功标准，并持续迭代到验证通过。**
+
+把任务转换为可验证的目标：
+
+- “增加校验” → “为非法输入编写测试，再让测试通过”
+- “修复缺陷” → “先编写能复现问题的测试，再让测试通过”
+- “重构 X” → “确保重构前后测试都通过”
+
+多步骤任务需要给出简短计划：
 ```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
+1. [步骤] → 验证：[检查项]
+2. [步骤] → 验证：[检查项]
+3. [步骤] → 验证：[检查项]
 ```
 
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+明确的成功标准能支持自主迭代；模糊的标准（如“让它能用”）则需要不断澄清。

@@ -1,0 +1,4 @@
+interface:
+  display_name: "PRD 技术方案与代码实施"
+  short_description: "将 PRD 梳理为按改动点组织的代码实施方案，并在问题确认后执行编码与验证。"
+  default_prompt: "Use $prd-to-tech-plan-and-code to read the PRD and code, write a numbered code implementation plan by change point, resolve blocking questions with me, then implement and verify."

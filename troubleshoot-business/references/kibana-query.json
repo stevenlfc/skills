@@ -1,0 +1,26 @@
+{
+  "huiju-cloudkeeper-core-prd": {
+    "fastUrlPre": "fast107",
+    "index": "index-12961-13160*"
+  },
+  "huiju-private-domain-landlord-prd": {
+    "fastUrlPre": "fast105",
+    "index": "index-15586-16006*"
+  },
+  "huiju-private-domain-lease-prd": {
+    "fastUrlPre": "fast106",
+    "index": "index-11408-13176*"
+  },
+  "huiju-cloudkeeper-datacenter-prd": {
+    "fastUrlPre": "fast104",
+    "index": "index-15460-15887*"
+  },
+  "sxz-agent-platform-prd": {
+    "fastUrlPre": "fast106",
+    "index": "index-17414-17639*"
+  },
+  "huiju-cloudkeeper-rule-prd": {
+    "fastUrlPre": "fast105",
+    "index": "index-13863-14267*"
+  }
+}
