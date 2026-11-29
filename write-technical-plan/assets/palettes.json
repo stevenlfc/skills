@@ -1,0 +1,5 @@
+{
+  "clean": {"name": "清爽卡片", "background": "#F5F7FB", "text": "#182A43", "line": "#64748B", "roughness": 0, "data": "#E8F0FE", "process": "#EDE9FB", "output": "#E5F3EC", "exception": "#FFF1E4"},
+  "sketch": {"name": "温暖手绘", "background": "#FAF7EE", "text": "#403B35", "line": "#82796C", "roughness": 1, "data": "#E7EEDB", "process": "#F8E8C7", "output": "#E6E7F3", "exception": "#F6E1D8"},
+  "dark": {"name": "深色技术", "background": "#111B2C", "text": "#E8EEF7", "line": "#9AAAC1", "roughness": 0, "data": "#1B3550", "process": "#302C4C", "output": "#173E3A", "exception": "#423125"}
+}

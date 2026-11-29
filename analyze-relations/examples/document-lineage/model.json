@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "title": "示例：材料到成果的三列关系",
+  "scope": "完全虚构的文档场景；三列结构用于演示同一能力不依赖接口和四列。",
+  "evidence": [
+    {
+      "id": "scenario",
+      "source": "三列文档示例设定",
+      "note": "说明性模型，不是真实财务或合规结论。"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ledger",
+      "kind": "material",
+      "label": "费用台账",
+      "description": "",
+      "properties": {
+        "内容": "分类、金额、所属月份"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "policy",
+      "kind": "material",
+      "label": "费用规则",
+      "description": "",
+      "properties": {
+        "内容": "分类规则与必要凭证"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "calculate",
+      "kind": "operation",
+      "label": "分类与汇总",
+      "description": "",
+      "properties": {
+        "过程": "按规则映射台账，再按月份汇总"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "review",
+      "kind": "operation",
+      "label": "凭证核对",
+      "description": "",
+      "properties": {
+        "过程": "核对凭证要求及缺项"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "summary",
+      "kind": "artifact",
+      "label": "月度说明",
+      "description": "同时汇总两类处理结果。",
+      "properties": {
+        "内容": "汇总结果与核对发现"
+      },
+      "markers": [
+        "important"
+      ],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "unused-note",
+      "kind": "artifact",
+      "label": "独立备忘",
+      "description": "没有设定与其他对象的联系，选择后应保留并说明。",
+      "properties": {},
+      "markers": [
+        "important"
+      ],
+      "evidenceIds": [
+        "scenario"
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "ledger-calc",
+      "from": "ledger",
+      "to": "calculate",
+      "kind": "input",
+      "label": "提供原始记录",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "policy-calc",
+      "from": "policy",
+      "to": "calculate",
+      "kind": "input",
+      "label": "提供分类规则",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "policy-review",
+      "from": "policy",
+      "to": "review",
+      "kind": "input",
+      "label": "提供凭证要求",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "calc-summary",
+      "from": "calculate",
+      "to": "summary",
+      "kind": "output",
+      "label": "写入汇总结果",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "review-summary",
+      "from": "review",
+      "to": "summary",
+      "kind": "output",
+      "label": "写入核对说明",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "cost",
+      "label": "分类汇总",
+      "nodeIds": [
+        "ledger",
+        "policy",
+        "calculate",
+        "summary"
+      ],
+      "relationIds": [
+        "ledger-calc",
+        "policy-calc",
+        "calc-summary"
+      ]
+    },
+    {
+      "id": "proof",
+      "label": "凭证核对",
+      "nodeIds": [
+        "policy",
+        "review",
+        "summary"
+      ],
+      "relationIds": [
+        "policy-review",
+        "review-summary"
+      ]
+    }
+  ]
+}

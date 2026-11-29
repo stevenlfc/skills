@@ -1,0 +1,111 @@
+{
+  "title": "首屏响应 · 参数消费与资源依赖",
+  "intro": "本例经确认使用四列。由“首屏接口”向左看字段使用，向右看资源依赖。选择任一对象或关系，保留有关路径；孤立重点对象也能选中并解释。",
+  "columns": [
+    {
+      "id": "consumers",
+      "label": "消费出参的后端接口",
+      "kinds": [
+        "consumer"
+      ],
+      "hint": "实际接收字段的请求入口",
+      "weight": 1
+    },
+    {
+      "id": "bindings",
+      "label": "使用参数 / 条件",
+      "kinds": [
+        "binding"
+      ],
+      "hint": "来源值、转换、接收位置",
+      "weight": 1.12
+    },
+    {
+      "id": "screens",
+      "label": "首屏接口",
+      "kinds": [
+        "screen"
+      ],
+      "hint": "同时连接左右两侧",
+      "weight": 1
+    },
+    {
+      "id": "resources",
+      "label": "后端资源",
+      "kinds": [
+        "resource"
+      ],
+      "hint": "HTTP / RPC / 本地表",
+      "weight": 1.1
+    }
+  ],
+  "theme": {
+    "bg": "#F3F6FB",
+    "surface": "#FFFFFF",
+    "text": "#193553",
+    "dim": "#6A8098",
+    "border": "#DCE5F0",
+    "soft": "#EEF4FF",
+    "primary": "#245EB5",
+    "dependency": "#078478",
+    "condition": "#BB7E17",
+    "highlightBg": "#FFF8E7",
+    "highlightBorder": "#C8942C",
+    "highlightText": "#725016"
+  },
+  "edgeStyles": {
+    "produces": {
+      "label": "返回字段",
+      "colorToken": "primary"
+    },
+    "consumed_by": {
+      "label": "字段 → 请求参数",
+      "colorToken": "primary"
+    },
+    "depends_on": {
+      "label": "来源接口 → 后端资源",
+      "colorToken": "dependency"
+    },
+    "gates": {
+      "label": "触发条件，不传参",
+      "colorToken": "condition",
+      "dashed": true
+    }
+  },
+  "markers": [
+    {
+      "id": "important",
+      "label": "重点接口"
+    }
+  ],
+  "focus": {
+    "resetLabel": "恢复当前范围全链路",
+    "contextRules": [
+      {
+        "whenSelectedKinds": [
+          "consumer",
+          "binding"
+        ],
+        "fromKinds": [
+          "screen"
+        ],
+        "relationKinds": [
+          "depends_on"
+        ]
+      },
+      {
+        "whenSelectedKinds": [
+          "resource"
+        ],
+        "fromKinds": [
+          "screen"
+        ],
+        "relationKinds": [
+          "produces",
+          "consumed_by",
+          "gates"
+        ]
+      }
+    ]
+  }
+}

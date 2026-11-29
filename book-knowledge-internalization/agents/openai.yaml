@@ -1,0 +1,4 @@
+interface:
+  display_name: "读书知识图谱与内化"
+  short_description: "逐层拆解全书，追溯认知演进，关联笔记并通过边界与实践内化知识"
+  default_prompt: "使用 $book-knowledge-internalization 将这本书转成知识图谱，关联我的 Obsidian 笔记，并带我理解和内化。"

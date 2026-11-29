@@ -1,0 +1,369 @@
+{
+  "schema_version": 1,
+  "title": "示例：接口字段与后端依赖",
+  "scope": "所有路径、名称与关系均为演示设定；不是任何真实服务的扫描结果。四列结构与蓝、绿、金配色是经确认的本例选择，不是 Skill 默认布局。",
+  "evidence": [
+    {
+      "id": "scenario",
+      "source": "本例的说明性场景设定",
+      "locator": "analysis.md / presentation.md",
+      "note": "用于演示阅读、筛选和关联聚焦，不能据此推断实际业务。"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "customer-profile",
+      "kind": "screen",
+      "label": "客户资料",
+      "description": "首屏读取客户资料，返回可用于联系人回填的字段。",
+      "properties": {
+        "请求": "GET /demo/customer/profile"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "service-rights",
+      "kind": "screen",
+      "label": "服务权益",
+      "description": "权益需由表单选择或恢复后传入目录请求。",
+      "properties": {
+        "请求": "GET /demo/service/rights"
+      },
+      "markers": [
+        "important"
+      ],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "capability",
+      "kind": "screen",
+      "label": "能力开关",
+      "description": "返回值只控制入口是否可用，不进入后续请求体。",
+      "properties": {
+        "请求": "GET /demo/capability"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "contact-mapping",
+      "kind": "binding",
+      "label": "联系人字段映射",
+      "description": "仅在最终值仍沿用该来源时构成字段血缘。",
+      "properties": {
+        "来源出参": "customer.phone",
+        "接收参数": "contactPhone",
+        "转换过程": "回填表单 → 用户可编辑 → 提交时取最终表单值"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "right-mapping",
+      "kind": "binding",
+      "label": "权益实例选择",
+      "description": "不是每次都自动选择第一项。",
+      "properties": {
+        "来源出参": "rights[].instanceId",
+        "接收参数": "rightInstanceId",
+        "转换过程": "用户选择或已恢复的权益 → 请求参数"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "availability-gate",
+      "kind": "binding",
+      "label": "是否开放入口",
+      "description": "触发条件，不是字段传参。",
+      "properties": {
+        "来源值": "enabled",
+        "用途": "控制按钮可用性",
+        "请求入参": "无"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "create-order",
+      "kind": "consumer",
+      "label": "创建业务请求",
+      "description": "在用户提交时使用联系人字段。",
+      "properties": {
+        "请求": "POST /demo/work/create"
+      },
+      "markers": [
+        "important"
+      ],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "catalog-request",
+      "kind": "consumer",
+      "label": "查询服务目录",
+      "description": "接收选择后的权益实例。",
+      "properties": {
+        "请求": "GET /demo/catalog"
+      },
+      "markers": [
+        "important"
+      ],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "manual-context",
+      "kind": "consumer",
+      "label": "独立上下文入口",
+      "description": "参数来自会话和当前选择；本例未设首屏响应字段入边。",
+      "properties": {
+        "请求": "POST /demo/context/create"
+      },
+      "markers": [
+        "important"
+      ],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "customer-store",
+      "kind": "resource",
+      "label": "客户资料表",
+      "description": "两个来源接口共用此资源。",
+      "properties": {
+        "资源类型": "本地表",
+        "标识": "demo_customer"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "rights-rpc",
+      "kind": "resource",
+      "label": "权益查询服务",
+      "description": "示例远程服务内部实现未知。",
+      "properties": {
+        "资源类型": "RPC",
+        "标识": "ExampleRightsFacade.query"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "contract-http",
+      "kind": "resource",
+      "label": "合同摘要服务",
+      "description": "只证明该远端接口，不推断远端数据库。",
+      "properties": {
+        "资源类型": "HTTP",
+        "标识": "GET /example/contracts/summary"
+      },
+      "markers": [],
+      "evidenceIds": [
+        "scenario"
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "profile-contact",
+      "from": "customer-profile",
+      "to": "contact-mapping",
+      "kind": "produces",
+      "label": "返回 customer.phone",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "contact-create",
+      "from": "contact-mapping",
+      "to": "create-order",
+      "kind": "consumed_by",
+      "label": "写入 contactPhone",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "用户提交且字段未被改成其他来源",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "rights-choice",
+      "from": "service-rights",
+      "to": "right-mapping",
+      "kind": "produces",
+      "label": "返回 rights[].instanceId",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "choice-catalog",
+      "from": "right-mapping",
+      "to": "catalog-request",
+      "kind": "consumed_by",
+      "label": "写入 rightInstanceId",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "权益选择或恢复完成",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "capability-gate",
+      "from": "capability",
+      "to": "availability-gate",
+      "kind": "gates",
+      "label": "返回 enabled",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "gate-create",
+      "from": "availability-gate",
+      "to": "create-order",
+      "kind": "gates",
+      "label": "控制是否可提交",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "仅控制操作，未进入请求体",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "profile-store",
+      "from": "customer-profile",
+      "to": "customer-store",
+      "kind": "depends_on",
+      "label": "查询本地资料",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "rights-store",
+      "from": "service-rights",
+      "to": "customer-store",
+      "kind": "depends_on",
+      "label": "核对客户身份",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "rights-service",
+      "from": "service-rights",
+      "to": "rights-rpc",
+      "kind": "depends_on",
+      "label": "查询权益",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    },
+    {
+      "id": "profile-contract",
+      "from": "customer-profile",
+      "to": "contract-http",
+      "kind": "depends_on",
+      "label": "补充合同摘要",
+      "status": "illustrative",
+      "direction": "directed",
+      "condition": "",
+      "evidenceIds": [
+        "scenario"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "profile",
+      "label": "客户资料链",
+      "nodeIds": [
+        "customer-profile",
+        "contact-mapping",
+        "create-order",
+        "customer-store",
+        "contract-http"
+      ],
+      "relationIds": [
+        "profile-contact",
+        "contact-create",
+        "profile-store",
+        "profile-contract"
+      ]
+    },
+    {
+      "id": "rights",
+      "label": "权益目录链",
+      "nodeIds": [
+        "service-rights",
+        "right-mapping",
+        "catalog-request",
+        "customer-store",
+        "rights-rpc"
+      ],
+      "relationIds": [
+        "rights-choice",
+        "choice-catalog",
+        "rights-store",
+        "rights-service"
+      ]
+    },
+    {
+      "id": "capability",
+      "label": "能力门禁链",
+      "nodeIds": [
+        "capability",
+        "availability-gate",
+        "create-order"
+      ],
+      "relationIds": [
+        "capability-gate",
+        "gate-create"
+      ]
+    }
+  ]
+}

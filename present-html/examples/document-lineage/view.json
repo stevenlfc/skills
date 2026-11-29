@@ -1,0 +1,43 @@
+{
+  "title": "材料 → 处理 → 成果",
+  "intro": "示例选择三列，自左向右阅读；通过共享规则和共享成果观察多对多联系。列数与领域来自本例，而不是固定模板。",
+  "columns": [
+    {
+      "id": "materials",
+      "label": "依据材料",
+      "kinds": [
+        "material"
+      ]
+    },
+    {
+      "id": "operations",
+      "label": "处理过程",
+      "kinds": [
+        "operation"
+      ]
+    },
+    {
+      "id": "artifacts",
+      "label": "形成成果",
+      "kinds": [
+        "artifact"
+      ]
+    }
+  ],
+  "edgeStyles": {
+    "input": {
+      "label": "提供输入或规则",
+      "colorToken": "primary"
+    },
+    "output": {
+      "label": "形成成果内容",
+      "colorToken": "dependency"
+    }
+  },
+  "markers": [
+    {
+      "id": "important",
+      "label": "关注成果"
+    }
+  ]
+}

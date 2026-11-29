@@ -1,0 +1,4 @@
+interface:
+  display_name: "关系分析与建模"
+  short_description: "从源码、文档或其他材料中提取有证据的对象联系，形成可追溯的关系模型"
+  default_prompt: "使用 $analyze-relations 分析这些材料中的对象、联系、成立条件和证据，先澄清分析目标与范围。"

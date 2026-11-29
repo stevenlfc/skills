@@ -1,0 +1,4 @@
+interface:
+  display_name: "通用 HTML 视觉呈现"
+  short_description: "将笔记、研究、计划、数据或关系内容呈现为配色协调、易读且可交互的HTML"
+  default_prompt: "使用 $present-html 将这些内容做成赏心悦目、便于阅读的HTML，先与我确认阅读目标和展示结构；内容可以是读书笔记，不要求关系模型。"
