@@ -27,8 +27,15 @@ For the progressive-disclosure research/evaluation initiative, also read:
 
 That document is the execution ledger and defines task order, evidence gates, and which paper-derived ideas are hypotheses rather than product requirements.
 
+For the v2.0 Search & Read initiative, also read:
+
+- `docs/plans/v2-search-and-read.md`
+
+That document is the shared execution state, interface contracts (A–D), file ownership, and acceptance ledger across agents.
+
 ## Non-negotiable rules
 
+- **Issue-first & real-impact gate.** Do not open implementation PRs without an open issue carrying maintainer approval (`approved-for-implementation`) before PR creation. Reject or defer purely synthetic edge-case PRs with no demonstrated real-world prevalence or roadmap fit.
 - **Measure, do not assert.** No claimed quality, token, routing, accuracy, or cost improvement without reproducible evidence.
 - **Do not turn a paper hypothesis into production behavior before its gate passes.** In particular, do not add KEY_ELEMENTS-style metadata, library mode, deeper routing, or new `SKILL.md` content merely because it sounds plausible.
 - **Keep `SKILL.md` lean.** It is always-loaded converter context. Any net growth needs evidence that the added context earns its cost.

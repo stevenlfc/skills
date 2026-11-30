@@ -138,6 +138,8 @@ def _result_from_inspector(
     )
 
     structure = utils_module.detect_structure(text)
+    if hasattr(utils_module, "apply_pdf_outline"):
+        structure = utils_module.apply_pdf_outline(structure, str(input_path))
     print(
         f"  chapters: {structure['chapters_detected']} "
         f"({structure['chapters_method']})"
@@ -145,6 +147,13 @@ def _result_from_inspector(
 
     pages = inspection.get("page_count") or utils_module.count_pages(str(input_path))
     tokens = utils_module.estimate_tokens(text)
+    images_dropped = None
+    if hasattr(utils_module, "count_pdf_images") and hasattr(
+        utils_module, "report_dropped_images"
+    ):
+        images_dropped = utils_module.report_dropped_images(
+            input_path.name, utils_module.count_pdf_images(str(input_path))
+        )
     try:
         file_size_mb = os.path.getsize(input_path) / (1024 * 1024)
         # Import lazily rather than reaching into the (possibly fake) utils
@@ -163,6 +172,7 @@ def _result_from_inspector(
         "filename": input_path.name,
         "format": "pdf",
         "extraction_method": "pdf-inspector",
+        "fallback_reason": None,
         "file_size_mb": round(file_size_mb, 2),
         "sha256": file_sha256,
         "pages": pages,
@@ -170,7 +180,7 @@ def _result_from_inspector(
         "chars": len(text),
         "words": len(text.split()),
         "estimated_tokens": tokens,
-        "images_dropped": None,
+        "images_dropped": images_dropped,
         "text": text,
         **structure,
     }

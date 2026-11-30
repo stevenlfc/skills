@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import unicodedata
+
 
 # Invisible code points used to hide document-borne prompt injection. Grouped by
 # attack shape so the reasoning behind each entry stays reviewable.
@@ -73,11 +75,46 @@ _ANNOTATION_FORMAT_CODEPOINTS = frozenset({
     0xFFFB,  # INTERLINEAR ANNOTATION TERMINATOR
 })
 
+# Default_Ignorable carriers that none of the other groups here reach. Like the
+# variation selectors in _VARIATION_SELECTOR_RANGES below they are applied after
+# a base character and render as nothing, so a run of them encodes a payload the
+# reader never sees; unlike them they are spread over three blocks and two
+# categories, so neither a single range nor a Cf filter catches all of them.
+# U+180E just above is the same Mongolian block, which is what makes the free
+# variation selectors beside it an omission rather than a decision.
+#
+# These are the assigned Default_Ignorable_Code_Point entries the predicate did
+# not already cover, per DerivedCoreProperties.txt — not a set that closes the
+# property for good. U+180F only became assigned in Unicode 14.0, so a newer UCD
+# can add more; a static list is the trade-off this file already makes.
+#
+# Dropping them costs what _VARIATION_SELECTOR_RANGES already accepts: a
+# glyph-shaping hint on a character that still renders. It does mean genuine
+# Mongolian and Khmer text comes out shaped differently, which is why the visible
+# neighbours stay out of this set — U+180A MONGOLIAN NIRUGU, U+17B6 KHMER VOWEL
+# SIGN AA, U+1BC9F DUPLOYAN PUNCTUATION CHINOOK FULL STOP — along with the Cf
+# code points Unicode subtracts from Default_Ignorable for carrying meaning: the
+# Arabic and Kaithi number signs and the Egyptian hieroglyph joiners. That is the
+# same line #178 drew around U+2800.
+_DEFAULT_IGNORABLE_CARRIER_CODEPOINTS = frozenset({
+    0x180B,   # MONGOLIAN FREE VARIATION SELECTOR ONE
+    0x180C,   # MONGOLIAN FREE VARIATION SELECTOR TWO
+    0x180D,   # MONGOLIAN FREE VARIATION SELECTOR THREE
+    0x180F,   # MONGOLIAN FREE VARIATION SELECTOR FOUR (assigned in Unicode 14.0)
+    0x17B4,   # KHMER VOWEL INHERENT AQ
+    0x17B5,   # KHMER VOWEL INHERENT AA
+    0x1BCA0,  # SHORTHAND FORMAT LETTER OVERLAP
+    0x1BCA1,  # SHORTHAND FORMAT CONTINUING OVERLAP
+    0x1BCA2,  # SHORTHAND FORMAT DOWN STEP
+    0x1BCA3,  # SHORTHAND FORMAT UP STEP
+})
+
 _INVISIBLE_CODEPOINTS = (
     _ZERO_WIDTH_CODEPOINTS
     | _BIDI_CONTROL_CODEPOINTS
     | _INVISIBLE_LETTER_CODEPOINTS
     | _ANNOTATION_FORMAT_CODEPOINTS
+    | _DEFAULT_IGNORABLE_CARRIER_CODEPOINTS
 )
 
 # 4. The Unicode tag block. Originally language tags, now used to smuggle an
@@ -118,6 +155,55 @@ _ANNOTATION_CODEPOINTS = frozenset({
 _MUSICAL_FORMAT_RANGE = (0x1D173, 0x1D17A)
 
 
+# 9. Kangxi radicals (U+2F00–U+2FDF). A PDF whose embedded font subset carries no
+#    correct Unicode mapping emits a radical where a character belongs, so
+#    "判断力" extracts as "判断⼒" and nothing looks wrong on the page. The run
+#    still reports success, but from here on every grep, chapter-heading match and
+#    topic index works on text that cannot be found (#274).
+#
+#    Every code point in this block carries a Unicode compatibility
+#    decomposition, so NFKC is the entire mapping — there is no table to keep in
+#    sync with Unicode, and no per-radical judgement call to defend.
+#
+#    The fold is scoped to this block deliberately. Applying NFKC to the whole
+#    text would also rewrite full-width forms, ligatures, circled digits and CJK
+#    compatibility ideographs: legitimate prose that sanitize.py must not touch
+#    (see test_normalization_is_scoped_to_kangxi_radicals).
+#
+#    CJK Radicals Supplement (U+2E80–U+2EF3) is the other half of this problem
+#    and is deliberately *not* folded here. Unicode defines no decomposition for
+#    that block, so its mapping is a curated table rather than a lookup — and
+#    some entries must not be folded at all, since U+2EEB and friends are
+#    ordinary Japanese kanji (⻫ is 匀, not a radical form of 二).
+_KANGXI_RADICAL_RANGE = (0x2F00, 0x2FDF)
+
+
+def _kangxi_radical_fold() -> dict[int, str]:
+    """Map each Kangxi radical that has a compatibility form to its ideograph."""
+    fold: dict[int, str] = {}
+    for codepoint in range(_KANGXI_RADICAL_RANGE[0], _KANGXI_RADICAL_RANGE[1] + 1):
+        radical = chr(codepoint)
+        ideograph = unicodedata.normalize("NFKC", radical)
+        if ideograph != radical:
+            fold[codepoint] = ideograph
+    return fold
+
+
+# Applied with str.translate, so it touches only the listed code points.
+_KANGXI_RADICAL_FOLD = str.maketrans(_kangxi_radical_fold())
+
+
+def fold_cjk_radicals(text: str) -> str:
+    """Replace Kangxi radicals with the ideographs they stand in for.
+
+    Exposed separately from :func:`sanitize_extracted_text` because this is a
+    legibility fix rather than a security strip: nothing is removed, so it does
+    not belong in the invisible-code-point count that
+    :func:`sanitize_extracted_text` reports.
+    """
+    return text.translate(_KANGXI_RADICAL_FOLD)
+
+
 def is_invisible_codepoint(codepoint: int) -> bool:
     """Return True if the code point renders as nothing and should be stripped.
 
@@ -125,26 +211,38 @@ def is_invisible_codepoint(codepoint: int) -> bool:
     strips. When the two sets drift, the extractor lets a character through that
     the scanner then warns about — or worse, neither layer covers it.
     """
-    if codepoint in _INVISIBLE_CODEPOINTS or codepoint in _ANNOTATION_CODEPOINTS:
+    # The explicit set already includes the annotation and deprecated controls.
+    if codepoint in _INVISIBLE_CODEPOINTS:
         return True
-    if _DEPRECATED_FORMAT_RANGE[0] <= codepoint <= _DEPRECATED_FORMAT_RANGE[1]:
-        return True
-    if _TAG_BLOCK_START <= codepoint <= _TAG_BLOCK_END:
-        return True
-    if _MUSICAL_FORMAT_RANGE[0] <= codepoint <= _MUSICAL_FORMAT_RANGE[1]:
-        return True
-    return any(low <= codepoint <= high for low, high in _VARIATION_SELECTOR_RANGES)
+    # All remaining ranges start at or above the BMP variation selectors.
+    if codepoint < _VARIATION_SELECTOR_RANGES[0][0]:
+        return False
+    return (
+        _VARIATION_SELECTOR_RANGES[0][0] <= codepoint <= _VARIATION_SELECTOR_RANGES[0][1]
+        or _MUSICAL_FORMAT_RANGE[0] <= codepoint <= _MUSICAL_FORMAT_RANGE[1]
+        or _TAG_BLOCK_START <= codepoint <= _TAG_BLOCK_END
+        or _VARIATION_SELECTOR_RANGES[1][0] <= codepoint <= _VARIATION_SELECTOR_RANGES[1][1]
+    )
 
 
 def sanitize_extracted_text(text: str) -> tuple[str, int]:
-    """Remove invisible code points used for document-borne prompt injection."""
-    kept: list[str] = []
-    removed = 0
+    """Remove invisible code points used for document-borne prompt injection.
 
-    for character in text:
-        if is_invisible_codepoint(ord(character)):
-            removed += 1
-            continue
-        kept.append(character)
+    Kangxi radicals are folded to their ideographs on the way through (see
+    :func:`fold_cjk_radicals`) because they are corrupted characters rather than
+    an attack, so they do not count toward the returned removal total.
+    """
+    if text.isascii():
+        return text, 0
 
-    return "".join(kept), removed
+    # Replace only distinct characters that need changing, avoiding translation
+    # lookups for every visible character in multilingual text.
+    cleaned = text
+    for codepoint in map(ord, set(text)):
+        if is_invisible_codepoint(codepoint):
+            cleaned = cleaned.replace(chr(codepoint), "")
+        elif codepoint in _KANGXI_RADICAL_FOLD:
+            cleaned = cleaned.replace(chr(codepoint), _KANGXI_RADICAL_FOLD[codepoint])
+
+    # Each Kangxi radical folds to one ideograph, so only deletion changes length.
+    return cleaned, len(text) - len(cleaned)

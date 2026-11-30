@@ -7,6 +7,10 @@ import subprocess
 import sys
 from collections import Counter
 
+from book_to_skill.sanitize import sanitize_extracted_text
+
+_PART_HEADER = re.compile(r"^part\s+(?:\d+|[ivxlcdm]+)\b", re.IGNORECASE)
+
 # A bare page number sitting alone on a line: Arabic, or a Roman numeral of the
 # kind used to number front matter.
 #
@@ -25,6 +29,10 @@ from collections import Counter
 _ROMAN_1_99 = r"(?=[ivxl])(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})"
 _PDF_PAGE_NUM = re.compile(rf"^\s*(?:\d{{1,4}}|{_ROMAN_1_99})\s*$", re.IGNORECASE)
 _PDF_HYPHEN_WRAP = re.compile(r"(\w)-\n(\w)")
+# A text-layer token with two decimal points can be two table cells whose
+# visual spacing was lost. It can also be legitimate notation: flag it, never
+# insert a guessed separator or alter the source text.
+_POSSIBLE_JOINED_DECIMALS = re.compile(r"(?<![\w.])\d+\.\d+\.\d+(?![\w.])")
 
 
 def clean_pdftotext(text: str) -> str:
@@ -47,6 +55,28 @@ def clean_pdftotext(text: str) -> str:
                 if len(nb) > 1:
                     edge[nb[-1]] += 1
         boiler = {ln for ln, c in edge.items() if c > len(pages) / 2}
+        # #113 keeps a genuine heading identical to the running header by
+        # stripping page edges only, which works because that heading sits
+        # mid-page. A chapter opening does not: it sits at the TOP of a page,
+        # exactly where the header is. So a long chapter whose title is the
+        # running header has every copy at an edge, lands in `boiler`, and the
+        # genuine opening is deleted with the headers -- the chapter then
+        # vanishes from detect_structure() with nothing logged.
+        #
+        # Keep the first edge occurrence of a boilerplate line that carries a
+        # number and drop the rest: the first is the opening, the rest are
+        # headers. A number is the signal because an unnumbered running header
+        # ("DESIGNING SYSTEMS", "O'Reilly Media") has none, so those keep their
+        # existing full removal. str.isdigit() is used rather than ASCII-only
+        # matching so Devanagari, Bengali and the other non-ASCII chapter
+        # numerals this extractor supports count too.
+        # ponytail: a numbered running header ("Section 3.2", "Smith 2019")
+        # leaves one copy behind; reuse the extractor's own _chapter_number if
+        # that bites, once it can be imported without an import cycle.
+        numbered_boiler = {
+            ln for ln in boiler if any(ch.isdigit() for ch in ln)
+        }
+        seen_numbered: set[str] = set()
         kept = []
         for p in pages:
             lines = p.splitlines()
@@ -62,7 +92,9 @@ def clean_pdftotext(text: str) -> str:
                 # along with the headers.
                 if i in (first, last):
                     s = ln.strip()
-                    if s in boiler or _PDF_PAGE_NUM.match(s):
+                    if s in numbered_boiler and s not in seen_numbered:
+                        seen_numbered.add(s)
+                    elif s in boiler or _PDF_PAGE_NUM.match(s):
                         continue
                 kept.append(ln)
         text = "\n".join(kept)
@@ -91,11 +123,12 @@ def extract_with_pdftotext(pdf_path: str) -> str | None:
 
 
 def looks_image_only(pdf_path: str, pages: int = 5) -> bool:
-    """True when the first `pages` pages yield no extractable text — the signature
-    of a scanned/image-only PDF. Cheap pre-flight so a scan fails in a second
-    instead of after the whole extraction chain has run. Best-effort: without
-    pdftotext it reports False and the normal chain (plus the final empty-text
-    guard) still applies."""
+    """Best-effort preflight for a PDF with no extractable text.
+
+    The initial sample is cheap. A textless prefix does not establish that a
+    longer document is image-only, so check the remaining pages before stopping.
+    Unknown counts and failed probes defer to the normal extraction chain.
+    """
     if not shutil.which("pdftotext"):
         return False
     try:
@@ -104,9 +137,59 @@ def looks_image_only(pdf_path: str, pages: int = 5) -> bool:
             capture_output=True, text=True, timeout=30,
             encoding="utf-8", errors="replace",
         )
-        return result.returncode == 0 and not result.stdout.strip()
+        if result.returncode != 0 or result.stdout.strip():
+            return False
+        total_pages = count_pages(pdf_path)
+        if total_pages <= 0:
+            return False
+        if total_pages <= pages:
+            return True
+        remaining = subprocess.run(
+            ["pdftotext", "-f", str(pages + 1), "-enc", "UTF-8", os.path.abspath(pdf_path), "-"],
+            capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
+        )
+        return remaining.returncode == 0 and not remaining.stdout.strip()
     except Exception:
         return False
+
+
+def count_pdf_images(pdf_path: str) -> int | None:
+    """Count distinct embedded images (``pdfimages -list``); text extraction
+    reads none of them.
+
+    An image object drawn on many pages (a logo) counts once. Inline images have
+    no object id, so each occurrence counts. Stencil images (1-bit
+    ``/ImageMask`` images, common for bilevel scans) count; ``mask`` and
+    ``smask`` rows belong to another image and do not. Returns None when
+    pdfimages is missing or fails, so the count stays unknown rather than
+    reading as zero."""
+    if not shutil.which("pdfimages"):
+        return None
+    try:
+        result = subprocess.run(
+            ["pdfimages", "-list", os.path.abspath(pdf_path)],
+            capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
+        )
+    except Exception as e:
+        print(f"  [warn] pdfimages -list failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return None
+    if result.returncode != 0:
+        return None
+    objects = set()
+    inline = 0
+    # Two header lines, then: page num type width height color comp bpc enc
+    # interp object-id generation ...; inline images print "[inline]" as the id.
+    for line in result.stdout.splitlines()[2:]:
+        fields = line.split()
+        if len(fields) < 11 or fields[2] not in ("image", "stencil"):
+            continue
+        if fields[10] == "[inline]":
+            inline += 1
+        elif len(fields) > 11:
+            objects.add((fields[10], fields[11]))
+    return len(objects) + inline
 
 
 def extract_with_pypdf(pdf_path: str) -> str | None:
@@ -130,6 +213,110 @@ def extract_with_pypdf(pdf_path: str) -> str | None:
         return None
 
 
+def extract_pypdf_page_records(pdf_path: str) -> list[dict] | None:
+    """Extract physical pages independently for optional evidence citation.
+
+    This is intentionally separate from ``extract_with_pypdf``: the latter's
+    cross-page cleanup and its returned full text remain byte-for-byte stable.
+    Text-layer ordering is not a verified table layout or an offset into
+    ``full_text.txt``.
+    """
+    try:
+        import pypdf
+
+        records = []
+        with open(pdf_path, "rb") as stream:
+            reader = pypdf.PdfReader(stream)
+            for number, page in enumerate(reader.pages, start=1):
+                reasons = []
+                try:
+                    raw = page.extract_text() or ""
+                except Exception:
+                    raw = ""
+                    reasons.append("page_extraction_failed")
+                text, removed = sanitize_extracted_text(raw)
+                if removed:
+                    reasons.append("sanitized_invisible_text")
+                if not text.strip():
+                    reasons.append("empty_page_text")
+                if _POSSIBLE_JOINED_DECIMALS.search(text):
+                    reasons.append("possible_joined_decimal_cells")
+                records.append({
+                    "physical_page": number,
+                    "text": text,
+                    "extraction_method": "pypdf",
+                    "low_confidence_reasons": reasons,
+                    "requires_manual_review": bool(reasons),
+                })
+        return records
+    except ImportError:
+        return None
+    except Exception as exc:
+        print(
+            f"  [warn] extract_pypdf_page_records failed: "
+            f"{type(exc).__name__}: {exc}", file=sys.stderr,
+        )
+        return None
+
+
+def pdf_outline_titles(pdf_path: str) -> list[str]:
+    """Top-level titles from the PDF's embedded outline (bookmarks), or [] when
+    there is none or pypdf is unavailable. A top-level entry with children that
+    is a "Part" is replaced by its children, so "Part I > Chapter 1..7" yields
+    the chapters, not the parts."""
+    try:
+        import pypdf
+        reader = pypdf.PdfReader(pdf_path)
+        outline = reader.outline
+    except Exception:
+        return []
+    titles = []
+    for index, item in enumerate(outline):
+        if isinstance(item, list):
+            continue  # children of the preceding entry
+        title = (getattr(item, "title", "") or "").strip()
+        children = outline[index + 1] if index + 1 < len(outline) else None
+        if _PART_HEADER.match(title) and isinstance(children, list):
+            titles.extend(
+                (c.title or "").strip() for c in children if not isinstance(c, list)
+            )
+        elif title:
+            titles.append(title)
+    return [t for t in titles if t]
+
+
+def pdf_outline_all_titles(pdf_path: str) -> list[str]:
+    """Every bookmark title from the PDF outline, in document order."""
+    try:
+        import pypdf
+        reader = pypdf.PdfReader(pdf_path)
+        outline = reader.outline
+    except Exception:
+        return []
+    if not outline:
+        return []
+
+    def walk(items: list) -> list[str]:
+        titles: list[str] = []
+        index = 0
+        while index < len(items):
+            item = items[index]
+            if isinstance(item, list):
+                titles.extend(walk(item))
+                index += 1
+                continue
+            title = (getattr(item, "title", "") or "").strip()
+            if title:
+                titles.append(title)
+            index += 1
+            if index < len(items) and isinstance(items[index], list):
+                titles.extend(walk(items[index]))
+                index += 1
+        return titles
+
+    return walk(outline)
+
+
 def extract_with_pdfminer(pdf_path: str) -> str | None:
     try:
         from pdfminer.high_level import extract_text
@@ -149,23 +336,20 @@ def extract_with_docling(pdf_path: str) -> str | None:
         from docling.datamodel.pipeline_options import PdfPipelineOptions
         from docling.datamodel.base_models import InputFormat
         from docling.document_converter import PdfFormatOption
-
-        pipeline_options = PdfPipelineOptions()
-        pipeline_options.do_ocr = False
-        pipeline_options.do_table_structure = True
-
-        converter = DocumentConverter(
-            format_options={
-                InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
-            }
-        )
-        result = converter.convert(pdf_path)
-        return result.document.export_to_markdown()
     except ImportError:
         return None
-    except Exception as e:
-        print(f"  [warn] extract_with_docling failed: {type(e).__name__}: {e}", file=sys.stderr)
-        return None
+
+    pipeline_options = PdfPipelineOptions()
+    pipeline_options.do_ocr = False
+    pipeline_options.do_table_structure = True
+
+    converter = DocumentConverter(
+        format_options={
+            InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
+        }
+    )
+    result = converter.convert(pdf_path)
+    return result.document.export_to_markdown()
 
 
 def count_pages(pdf_path: str) -> int:
@@ -175,15 +359,17 @@ def count_pages(pdf_path: str) -> int:
         try:
             pdf_path = os.path.abspath(pdf_path)
             result = subprocess.run(
-                ["pdfinfo", pdf_path],
+                ["pdfinfo", "-enc", "UTF-8", pdf_path],
                 capture_output=True,
                 text=True,
+                encoding="utf-8", errors="replace",
                 timeout=15,
             )
             for line in result.stdout.splitlines():
                 if line.startswith("Pages:"):
                     return int(line.split(":")[1].strip())
         except Exception:
+            # Optional pdfinfo lookup failed or returned non-numeric output; fall through to Python fallbacks.
             pass
 
     # Fallback: count pages with pypdf.

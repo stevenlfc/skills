@@ -7,7 +7,8 @@
 <p align="center">
   <a href="README.md">English</a> ·
   <a href="README.ru.md"><strong>Русский</strong></a> ·
-  <a href="README.zh-CN.md">简体中文</a>
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a>
 </p>
 
 
@@ -75,8 +76,7 @@
 
 ## 📦 Что получается
 
-`/book-to-skill your-book.pdf` (или folder/glob) создаёт skill в директории skills агента (`~/.copilot/skills/<slug>/`, `~/.agents/skills/<slug>/`, `~/.claude/skills/<slug>/`, `$HERMES_HOME/skills/<category>/<slug>/` для Hermes Agent, или `${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/skills/<slug>/` для OpenClaw):
-`/book-to-skill your-book.pdf` (или folder/glob) создаёт skill в директории skills агента (`~/.copilot/skills/<slug>/`, `~/.agents/skills/<slug>/`, `~/.claude/skills/<slug>/` `$HERMES_HOME/skills/<category>/<slug>/` для Hermes Agent или `~/.config/opencode/skills/<slug>/` для OpenCode):
+`/book-to-skill your-book.pdf` (или путь к папке, шаблон файлов либо их список) по умолчанию создаёт одну копию skill в общей пользовательской директории `~/.agents/skills/<slug>/`. Её напрямую находят Copilot CLI, Amp, Codex, OpenCode и OpenClaw с каталогом состояния по умолчанию. OpenCode также читает собственную директорию `~/.config/opencode/skills/<slug>/`; если задан нестандартный `OPENCLAW_STATE_DIR`, для OpenClaw следует использовать `skills/` в активном каталоге состояния. При запуске в Claude Code конвертер пытается создать символьную ссылку `~/.claude/skills/<slug>/` и проверяет её чтением: если проверка не прошла, об этом сообщается в отчёте. Hermes Agent не сканирует общую директорию; его личные skills размещаются по категориям в `${HERMES_HOME:-$HOME/.hermes}/skills/<category>/<slug>/`. Управляемые директории OpenClaw и OpenCode, а также директории проекта можно выбрать явно:
 
 | File | Purpose | Size |
 |------|---------|------|
@@ -103,7 +103,7 @@
 
 ---
 
-## 🧾 The Discovery Loop Tax
+## 🧾 Цена цикла поиска
 
 PDF-агент не просто читает — *навигирует*: ToC, backtrack, re-process каждый ход. book-to-skill платит structuring cost **один раз** при конверсии — **24×–51×** меньше токенов.
 
@@ -111,7 +111,7 @@ PDF-агент не просто читает — *навигирует*: ToC, b
 
 ---
 
-## ⚙️ How it works
+## ⚙️ Как это работает
 
 Две половины: deterministic Python **extractor** и spec-driven **generator** (агент следует `SKILL.md`). On-demand chapters держат loaded skill маленьким.
 
@@ -119,7 +119,7 @@ PDF-агент не просто читает — *навигирует*: ToC, b
 
 ---
 
-## 🚀 Usage
+## 🚀 Использование
 
 `/book-to-skill <path|folder|glob> [skill-name]` — plus analyze-only, generate-from-analysis, and update/fold-in modes. После конверсии converter может опубликовать skill на GitHub (по умолчанию private), чтобы любой host ставил его через `npx skills add`.
 
@@ -130,7 +130,7 @@ PDF-агент не просто читает — *навигирует*: ToC, b
 
 ---
 
-## 📥 Install
+## 📥 Установка
 
 ```bash
 # One command, any host:
@@ -148,7 +148,7 @@ git clone https://github.com/virgiliojr94/book-to-skill.git ~/.claude/skills/boo
 
 ---
 
-## ❓ FAQ
+## ❓ Частые вопросы
 
 ❓ **Ответы → [docs/faq.md](docs/faq.md)**
 
@@ -183,7 +183,7 @@ Extractor пробует tools по порядку. Check: `python3 scripts/extr
 
 ---
 
-## ⚖️ Copyright & fair use
+## ⚖️ Авторское право и добросовестное использование
 
 book-to-skill **не** содержит книг. Converter для файлов, которые вы уже имеете право читать.
 
@@ -194,15 +194,15 @@ book-to-skill **не** содержит книг. Converter для файлов,
 
 ---
 
-## 💖 Sponsors
+## 💖 Спонсоры
 
 **[Become a sponsor →](https://github.com/sponsors/virgiliojr94)** · [BACKERS.md](BACKERS.md)
 
-## License
+## Лицензия
 
 MIT — на converter в этом репо, **не** на книги/документы, которые вы обрабатываете.
 
-## Star History
+## История звёзд
 
 <a href="https://www.star-history.com/?repos=virgiliojr94%2Fbook-to-skill&type=date&legend=top-left">
  <picture>
@@ -214,5 +214,5 @@ MIT — на converter в этом репо, **не** на книги/докум
 
 ---
 
-<!-- translation-meta: source=README.md@903d102fe8f67ea0fe3db7bea85eec7d8b505967 date=2026-08-14 maintainer=@MonteNegroX -->
-<sub>Russian translation synced to English README at commit <code>903d102</code> · English remains canonical · Maintainer: <a href="https://github.com/MonteNegroX">@MonteNegroX</a></sub>
+<!-- translation-meta: source=README.md@c108d25b0cb58e1bdc361f3de02ed9f37075152f date=2026-10-01 scope=destination-policy maintainer=@MonteNegroX -->
+<sub>Destination policy synced to English README at commit <code>c108d25</code> · English remains canonical · Maintainer: <a href="https://github.com/MonteNegroX">@MonteNegroX</a></sub>

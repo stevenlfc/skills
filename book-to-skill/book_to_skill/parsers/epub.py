@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import html
 import posixpath
 import re
@@ -7,7 +8,7 @@ import sys
 import zipfile
 from urllib.parse import unquote, urlsplit
 
-from book_to_skill.parsers.html import _HTMLTextExtractor
+from book_to_skill.parsers.html import _beautiful_soup_to_text, _HTMLTextExtractor
 
 
 _IMAGE_EXTENSIONS = (
@@ -29,8 +30,54 @@ _IMAGE_EXTENSIONS = (
 _OPF_ELEMENT_PREFIX = r"(?:[A-Za-z_][\w.-]*:)?"
 
 
+def _without_xml_comments(text: str) -> str:
+    """Skip complete comments before the tolerant XML tag scans."""
+    parts = []
+    cursor = 0
+    while True:
+        start = text.find("<!--", cursor)
+        if start < 0:
+            break
+        end = text.find("-->", start + 4)
+        if end < 0:
+            break  # Preserve the existing best-effort behavior on malformed XML.
+        parts.append(text[cursor:start])
+        cursor = end + 3
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def _decode_container_reference(match: re.Match) -> str:
+    """Decode one XML reference without HTML's numeric character remapping."""
+    reference = match.group()
+    if not reference.startswith("&#"):
+        return html.unescape(reference)
+    number = reference[2:-1]
+    try:
+        codepoint = int(number[1:], 16) if number.startswith("x") else int(number)
+    except ValueError:
+        return reference
+    if (codepoint in (9, 10, 13) or 0x20 <= codepoint <= 0xD7FF
+            or 0xE000 <= codepoint <= 0xFFFD or 0x10000 <= codepoint <= 0x10FFFF):
+        return chr(codepoint)
+    return reference
+
+
+def _decode_epub_xml(data: bytes) -> str:
+    """Decode BOM-marked UTF-16 XML, retaining the existing UTF-8 fallback."""
+    # UTF-32 LE starts with the UTF-16 LE BOM. EPUB XML requires UTF-8 or
+    # UTF-16; leave UTF-32 on the historical UTF-8 replacement path.
+    if not data.startswith(codecs.BOM_UTF32_LE) and data.startswith(
+        (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+    ):
+        return data.decode("utf-16", errors="replace")
+    return data.decode("utf-8", errors="replace")
+
+
 def _opf_opening_tags(opf_text: str, local_name: str) -> list[str]:
     """Return opening tags for an OPF element, with or without a prefix."""
+    # Commented-out manifest/spine entries are not publication resources.
+    opf_text = _without_xml_comments(opf_text)
     return re.findall(
         rf"<{_OPF_ELEMENT_PREFIX}{re.escape(local_name)}\b[^>]*?/?>",
         opf_text,
@@ -44,10 +91,30 @@ def extract_with_ebooklib(epub_path: str) -> str | None:
         from bs4 import BeautifulSoup
 
         book = epub.read_epub(epub_path)
+        documents = list(book.get_items_of_type(ebooklib.ITEM_DOCUMENT))
+        ordered_items = []
+        seen = set()
+        for spine_entry in getattr(book, "spine", ()) or ():
+            if isinstance(spine_entry, (tuple, list)):
+                item_id = spine_entry[0] if spine_entry else None
+            else:
+                item_id = spine_entry
+            if not isinstance(item_id, str):
+                continue
+            item = book.get_item_with_id(item_id)
+            if item is None or item.get_type() != ebooklib.ITEM_DOCUMENT:
+                continue
+            item_identity = id(item)
+            if item_identity not in seen:
+                ordered_items.append(item)
+                seen.add(item_identity)
+
+        ordered_items.extend(item for item in documents if id(item) not in seen)
+
         parts = []
-        for item in book.get_items_of_type(ebooklib.ITEM_DOCUMENT):
+        for item in ordered_items:
             soup = BeautifulSoup(item.get_content(), "html.parser")
-            parts.append(soup.get_text(separator="\n"))
+            parts.append(_beautiful_soup_to_text(soup))
         return "\n\n".join(parts)
     except ImportError:
         return None
@@ -64,11 +131,18 @@ def _find_opf_path(zf: zipfile.ZipFile) -> str | None:
     """
     # Spec-defined: read container.xml for the rootfile path
     try:
-        container = zf.read("META-INF/container.xml").decode("utf-8", errors="replace")
-        match = re.search(r'full-path=["\']([^"\']+\.opf)["\']', container)
+        container = _without_xml_comments(_decode_epub_xml(zf.read("META-INF/container.xml")))
+        match = re.search(r'full-path[ \t\r\n]*=[ \t\r\n]*["\']([^"\']+\.opf)["\']', container)
         if match:
-            return match.group(1)
-    except (KeyError, Exception):
+            # Decode XML's predefined and numeric references once. Restrict the
+            # match rather than decoding HTML-only or unterminated entities in
+            # tolerant legacy inputs that may have literal ampersands.
+            return re.sub(
+                r"&(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);",
+                _decode_container_reference, match.group(1),
+            )
+    except Exception:
+        # Missing or unreadable container.xml; fall back to scanning for any *.opf archive entry.
         pass
 
     # Fallback: glob for any .opf file
@@ -102,7 +176,7 @@ def extract_with_zipfile(epub_path: str) -> str | None:
             spine_order: list[str] = []
             seen: set[str] = set()
             if opf_path:
-                opf_text = zf.read(opf_path).decode("utf-8", errors="replace")
+                opf_text = _decode_epub_xml(zf.read(opf_path))
 
                 # Manifest: item id -> resolved href. Parse each <item> opening
                 # tag so attribute order (id before/after href) does not matter;
@@ -110,8 +184,8 @@ def extract_with_zipfile(epub_path: str) -> str | None:
                 # because all attributes live in the opening tag.
                 manifest: dict[str, str] = {}
                 for item_tag in _opf_opening_tags(opf_text, "item"):
-                    id_m = re.search(r'\bid=["\']([^"\']+)["\']', item_tag)
-                    href_m = re.search(r'\bhref=["\']([^"\']+)["\']', item_tag)
+                    id_m = re.search(r'\bid[ \t\r\n]*=[ \t\r\n]*["\']([^"\']+)["\']', item_tag)
+                    href_m = re.search(r'\bhref[ \t\r\n]*=[ \t\r\n]*["\']([^"\']+)["\']', item_tag)
                     if id_m and href_m:
                         resolved = _resolve_manifest_href(href_m.group(1), opf_dir)
                         manifest[id_m.group(1)] = resolved
@@ -119,7 +193,7 @@ def extract_with_zipfile(epub_path: str) -> str | None:
                 # Spine: ordered idrefs -> hrefs (true reading order).
                 for itemref_tag in _opf_opening_tags(opf_text, "itemref"):
                     idref_m = re.search(
-                        r'\bidref=["\']([^"\']+)["\']', itemref_tag
+                        r'\bidref[ \t\r\n]*=[ \t\r\n]*["\']([^"\']+)["\']', itemref_tag
                     )
                     if not idref_m:
                         continue
@@ -144,7 +218,7 @@ def extract_with_zipfile(epub_path: str) -> str | None:
             parts = []
             for name in html_files:
                 try:
-                    raw = zf.read(name).decode("utf-8", errors="replace")
+                    raw = _decode_epub_xml(zf.read(name))
                     parser = _HTMLTextExtractor()
                     parser.feed(raw)
                     parts.append(parser.get_text())
@@ -163,7 +237,7 @@ def count_epub_chapters(epub_path: str) -> int:
             opf_path = _find_opf_path(zf)
             if not opf_path:
                 return 0
-            opf_text = zf.read(opf_path).decode("utf-8", errors="replace")
+            opf_text = _decode_epub_xml(zf.read(opf_path))
             return len(_opf_opening_tags(opf_text, "itemref"))
     except Exception:
         return 0
