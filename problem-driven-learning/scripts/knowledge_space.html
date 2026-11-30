@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>个人知识空间</title>
+<style>
+  :root{color-scheme:dark;--bg:#101b22;--panel:#182731;--line:#33505e;--text:#eef3ed;--muted:#a9bfca;--mint:#bfe6ae;--cyan:#8acbd2;--focus:#f6d99d}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+  main{width:min(1400px,100%);margin:auto;padding:clamp(16px,3.2vw,44px)}
+  h1,h2,h3,p,ul,dl{margin:0}h1{font-size:clamp(28px,4vw,52px);line-height:1.14;letter-spacing:-.03em}
+  h2{font-size:23px;line-height:1.25}h3{font-size:17px}p+p{margin-top:8px}
+  a{color:var(--cyan);text-underline-offset:3px}button{color:inherit;font:inherit;cursor:pointer}button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+  header{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+  .meta,.hint{color:var(--muted);font-size:13px}.meta{margin-top:8px}.position{color:var(--mint);margin:12px 0 20px}
+  nav,.controls,.jumps{display:flex;gap:8px;flex-wrap:wrap}.btn{display:inline-block;text-decoration:none;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 11px}
+  .btn[aria-current],.btn[aria-pressed=true]{background:var(--mint);color:#18241b;border-color:var(--mint)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:clamp(14px,2.6vw,22px);min-width:0}
+  .path{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.path .panel{position:relative}.path h2{margin:7px 0 13px}
+  .tag,dt{color:var(--muted);font-size:12px}.layout{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(260px,1fr);gap:14px}.layout>div{min-width:0}
+  .plot{background:#14242c;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:10px 0}.plot svg{width:100%;height:auto;display:block;touch-action:pan-y}.plot svg.orbit{touch-action:none;cursor:grab}
+  .plot svg.orbit:active{cursor:grabbing}.interactive{cursor:pointer}.planeCard{fill:#274451;stroke:#70a7ac;stroke-width:1.3}
+  .interactive:focus-visible .planeCard,.interactive:hover .planeCard,.interactive:focus-visible .nodeCard,.interactive:hover .nodeCard{stroke:var(--focus);stroke-width:3}
+  .interactive:focus-visible{outline:none}.current .planeCard,.current .nodeCard,.selected .nodeCard{stroke:var(--mint);stroke-width:2.5}.selected .nodeCard{fill:#456057}
+  .graphText{font:600 16px system-ui,"Microsoft YaHei",sans-serif;fill:var(--text);pointer-events:none}.smallText{font:13px system-ui,"Microsoft YaHei",sans-serif;fill:var(--muted);pointer-events:none}
+  .edge{stroke:#6d9aa9;stroke-width:1.5}.cross{stroke:#a9d9c2;stroke-width:1.6;stroke-dasharray:6 6;opacity:.8}
+  .nodeCard{fill:#243943;stroke:#678997;stroke-width:1.3}.relation{margin:7px 0}.relation .btn{padding:4px 8px}
+  dl{margin:10px 0}dt{margin-top:10px}dd{margin:2px 0 0;overflow-wrap:anywhere}ul{padding-inline-start:20px}.list{margin-top:10px}
+  .stack>*+*{margin-top:12px}.divider{border:0;border-top:1px solid var(--line);margin:16px 0}
+  #topics .btn{text-align:left;display:block;width:100%;margin-bottom:8px}.status{color:var(--mint);font-size:13px}
+  @media(max-width:780px){.layout,.path{grid-template-columns:1fr}.plot .graphText{font-size:20px}.plot .smallText{font-size:16px}}
+  @media(max-width:480px){.plot .graphText{font-size:28px}.plot .smallText{font-size:21px}}
+</style>
+</head>
+<body>
+<main>
+  <header><div><h1 id="title"></h1><p class="meta" id="subtitle"></p></div><nav id="nav" aria-label="学习阶段"></nav></header>
+  <p class="position" id="position"></p>
+  <section id="content" aria-label="本阶段"></section>
+</main>
+<script type="application/json" id="knowledge-data">__KNOWLEDGE_DATA__</script>
+<script>
+"use strict";
+const model = JSON.parse(document.getElementById("knowledge-data").textContent);
+const stage = __STAGE_NUMBER__;
+const published = __PUBLISHED_STAGES__;
+const outputFile = __OUTPUT_FILE__;
+const files = ["", "01-problem.html", "02-map.html", "03-mechanisms.html"];
+const names = ["", "具体问题与初步解释", "知识地图", "机制与验证"];
+const byPlane = new Map(model.planes.map(plane => [plane.id, plane]));
+const byRef = new Map(model.planes.flatMap(plane => plane.nodes.map(node => [plane.id + "/" + node.id, {plane,node}])));
+const currentRef = model.current.plane && model.current.node ? model.current.plane + "/" + model.current.node : "";
+const current = byRef.get(currentRef);
+const svgNS = "http://www.w3.org/2000/svg";
+const root = document.getElementById("content");
+const params = () => new URLSearchParams(location.hash.slice(1));
+const refParts = ref => ref.split("/");
+const mapUrl = ref => {
+  const [plane,node] = refParts(ref);
+  return files[2] + "#" + new URLSearchParams({plane,node});
+};
+const mechanismUrl = ref => files[3] + "#" + new URLSearchParams({ref});
+const text = value => Array.isArray(value) ? value.join(" · ") : String(value ?? "");
+function make(tag, value, cls){
+  const el = document.createElement(tag);
+  if (value != null) el.textContent = text(value);
+  if (cls) el.className = cls;
+  return el;
+}
+function button(value, action){
+  const el = make("button",value,"btn"); el.type = "button"; el.addEventListener("click",action); return el;
+}
+function link(value, href) { const el = make("a",value,"btn"); el.href = href; return el; }
+function svg(tag, attrs={}, label){
+  const el = document.createElementNS(svgNS,tag);
+  Object.entries(attrs).forEach(([key,value]) => el.setAttribute(key,value));
+  if (label != null) el.textContent = label;
+  return el;
+}
+function interactive(el,title,action){
+  el.classList.add("interactive");
+  el.setAttribute("role","button"); el.setAttribute("tabindex","0"); el.setAttribute("aria-label",title);
+  el.addEventListener("click",action);
+  el.addEventListener("keydown",event=>{
+    if(event.key==="Enter" || event.key===" "){event.preventDefault();action();}
+  });
+  return el;
+}
+function pair(dl, term, value){dl.append(make("dt",term),make("dd",value));}
+function safeSource(value){
+  if (typeof value !== "string") return null;
+  try { const parsed = new URL(value); return /^https?:$/.test(parsed.protocol) ? parsed.href : null; }
+  catch { return null; }
+}
+document.title = model.title + " · " + names[stage];
+document.getElementById("title").textContent = model.title;
+document.getElementById("subtitle").textContent = "阶段 " + stage + " / 3 · " + names[stage] + " · " + model.updated +
+  (model.preview ? " · 待审预览" : "");
+document.getElementById("position").textContent = "你在这里 · " +
+  (current ? current.plane.title + " → " + current.node.title + " · " : "") + model.current.note;
+for (let i=1;i<=3;i++){
+  if (!published.includes(i)) continue;
+  const item = link(i + ". " + names[i],i===stage?outputFile:files[i]);
+  if (i===stage) item.setAttribute("aria-current","page");
+  document.getElementById("nav").append(item);
+}
+function renderProblem(){
+  const p = model.problem;
+  const path = make("div",null,"path");
+  const blocks = [
+    ["场景与问题","从哪里进入",p.question,p.scene],
+    ["初步解释","当前怎么理解",p.explanation],
+    ["动手验证","下一步做什么",p.next,p.pass && "验收："+p.pass]
+  ];
+  for (const [tag,title,...body] of blocks){
+    const item = make("article",null,"panel");
+    item.append(make("p",tag,"tag"),make("h2",title),...body.filter(Boolean).map(value=>make("p",value)));
+    path.append(item);
+  }
+  const links = make("div",null,"controls");
+  if(published.includes(2)){
+    links.append(link("查看三维知识地图",files[2]));
+    if(current)links.append(link("进入当前位置的二维切面",mapUrl(currentRef)));
+  }
+  root.classList.add("stack"); root.append(path);
+  if(links.childNodes.length)root.append(links);
+}
+function renderMap(){
+  const layout = make("div",null,"layout");
+  const left = make("div");
+  const tools = make("div",null,"controls");
+  const frame = make("div",null,"plot");
+  const board = svg("svg",{viewBox:"0 0 1000 560",role:"group","aria-label":"交互式知识地图"});
+  frame.append(board);
+  const hint = make("p",null,"hint");
+  const side = make("aside",null,"panel stack"); side.setAttribute("aria-live","polite");
+  left.append(tools,frame,hint); layout.append(left,side); root.append(layout);
+  let yaw = -.22, pitch=.14, zoom=1, drag=null, moved=false;
+  const columns = Math.min(3,model.planes.length);
+  const rows = Math.ceil(model.planes.length/columns);
+  const world = new Map(model.planes.map((plane,index) => [
+    plane.id, [((index%columns)-(columns-1)/2)*2.7, ((rows-1)/2-Math.floor(index/columns))*1.8, (index%3-1)*.54]
+  ]));
+  function project([x,y,z]){
+    const nx=x*Math.cos(yaw)+z*Math.sin(yaw), rz=z*Math.cos(yaw)-x*Math.sin(yaw);
+    const ny=y*Math.cos(pitch)-rz*Math.sin(pitch), nz=y*Math.sin(pitch)+rz*Math.cos(pitch);
+    const scale=Math.min(104,470/(Math.max(rows-1,0)*1.8+1.45))*zoom*10/(10-nz);
+    return [500+nx*scale,280-ny*scale,nz];
+  }
+  const pos = plane => project(world.get(plane.id));
+  function copyLink(ref){const [plane,node]=refParts(ref);return new URLSearchParams({plane,node}).toString();}
+  function move(ref){location.hash=copyLink(ref);}
+  function overview(){location.hash="";}
+  function jump(plane){move(plane.id+"/"+(plane.id===current?.plane.id?current.node.id:plane.nodes[0].id));}
+  function selected(){
+    const p=params(), plane=byPlane.get(p.get("plane"));
+    return plane ? byRef.get(plane.id+"/"+p.get("node")) || {plane,node:plane.nodes[0]} : null;
+  }
+  function rotButtons(){
+    return [
+      button("向左旋转",()=>{yaw-=.22;draw();}),
+      button("向右旋转",()=>{yaw+=.22;draw();}),
+      button("放大",()=>{zoom=Math.min(1.45,zoom+.13);draw();}),
+      button("缩小",()=>{zoom=Math.max(.53,zoom-.13);draw();})
+    ];
+  }
+  function line(x1,y1,x2,y2,cls,label,parent=board){
+    const el=svg("line",{x1,y1,x2,y2,class:cls});
+    if(label) el.append(svg("title",{},label));
+    parent.append(el);
+  }
+  function crossRows(links,ref){
+    if (!links.length) return;
+    side.append(make("h3","跨切面关系"));
+    for (const edge of links){
+      const source=byRef.get(edge.from), target=byRef.get(edge.to);
+      const jumpTo = ref===edge.to ? edge.from : edge.to;
+      const item=make("div",null,"relation stack");
+      item.append(make("p",source.plane.title+" · "+source.node.title+" → "+target.plane.title+" · "+target.node.title),
+        make("p",edge.label,"hint"),button("查看 "+byRef.get(jumpTo).plane.title+" · "+byRef.get(jumpTo).node.title,()=>move(jumpTo)));
+      side.append(item);
+    }
+  }
+  function drawOverview(){
+    board.classList.add("orbit");
+    for (const edge of model.links){
+      const [x1,y1]=pos(byRef.get(edge.from).plane),[x2,y2]=pos(byRef.get(edge.to).plane);
+      line(x1,y1,x2,y2,"cross",edge.label);
+    }
+    const order=[...model.planes].sort((a,b)=>pos(a)[2]-pos(b)[2]);
+    for (const plane of order){
+      const [wx,wy,wz]=world.get(plane.id);
+      const quad=[[-1.02,-.66],[1.02,-.66],[1.02,.66],[-1.02,.66]]
+        .map(([x,y])=>project([wx+x,wy+y,wz]).slice(0,2).join(",")).join(" ");
+      const g=interactive(svg("g",{class:plane.id===current?.plane.id?"current":""}),"进入 "+plane.title+" 二维切面",()=>{if(!moved)jump(plane);});
+      g.append(svg("polygon",{points:quad,class:"planeCard"}),svg("title",{},plane.question));
+      const [cx,cy]=pos(plane);
+      for(let i=0;i<Math.min(5,plane.nodes.length);i++){
+        const [px,py]=project([wx+(i-(Math.min(5,plane.nodes.length)-1)/2)*.25,wy+.27,wz]);
+        g.append(svg("circle",{cx:px,cy:py,r:3.1,fill:"#8acbd2"}));
+      }
+      g.append(svg("text",{x:cx,y:cy+3,"text-anchor":"middle",class:"graphText"},plane.title));
+      g.append(svg("text",{x:cx,y:cy+25,"text-anchor":"middle",class:"smallText"},plane.id===current?.plane.id?"当前位置":plane.nodes.length+" 个节点"));
+      board.append(g);
+    }
+  }
+  function drawPlane(plane,node){
+    board.classList.remove("orbit");
+    const places=new Map();
+    plane.nodes.forEach((n,index)=>{
+      const angle=-Math.PI/2+2*Math.PI*index/plane.nodes.length;
+      places.set(n.id,plane.nodes.length===1?[500,280]:[500+335*Math.cos(angle),280+190*Math.sin(angle)]);
+    });
+    board.append(svg("ellipse",{cx:500,cy:280,rx:335,ry:190,fill:"none",stroke:"#33505e","stroke-dasharray":"5 9"}));
+    board.append(svg("text",{x:500,y:281,"text-anchor":"middle",class:"graphText"},plane.title));
+    for(const edge of plane.edges ?? []){
+      const [x1,y1]=places.get(edge.from),[x2,y2]=places.get(edge.to);
+      line(x1,y1,x2,y2,"edge",edge.label);
+    }
+    for(const n of plane.nodes){
+      const [x,y]=places.get(n.id);
+      const ref=plane.id+"/"+n.id;
+      const width=Math.min(232,Math.max(125,n.title.length*15+38));
+      const g=interactive(svg("g",{class:(ref===currentRef?"current ":"")+(node.id===n.id?"selected":"")}),n.title+(ref===currentRef?" · 当前位置":""),()=>move(ref));
+      g.append(svg("rect",{x:x-width/2,y:y-25,width,height:50,rx:8,class:"nodeCard"}),svg("title",{},n.summary),
+        svg("text",{x,y:y+6,"text-anchor":"middle",class:"graphText"},n.title));
+      board.append(g);
+    }
+  }
+  function draw(){
+    board.replaceChildren();
+    const focus=selected();
+    if(focus)drawPlane(focus.plane,focus.node);else drawOverview();
+  }
+  function refresh(){
+    tools.replaceChildren();side.replaceChildren();
+    const focus=selected();
+    if(!focus){
+      tools.append(...rotButtons());
+      if(current)tools.append(button("进入当前位置",()=>move(currentRef)));
+      hint.textContent="拖动空白处旋转。点击任意技术切面下钻。虚线连接存在明确关系的切面。";
+      side.append(make("h2","三维总览"),make("p","每张平面对应一个知识分支。查看其二维节点，或通过连线跳到相关技术。"));
+      const jumps=make("div",null,"jumps");
+      for(const plane of model.planes) jumps.append(button(plane.title,()=>jump(plane)));
+      side.append(jumps);crossRows(model.links);
+    }else{
+      const {plane,node}=focus, ref=plane.id+"/"+node.id;
+      tools.append(button("返回三维总览",overview));
+      if(current)tools.append(button("回到当前位置",()=>move(currentRef)));
+      hint.textContent="此切面的内部关系显示为连线。侧栏可查看关系及跨切面跳转。";
+      side.append(make("h2",node.title),make("p",plane.question,"hint"),make("p",node.summary));
+      const nodes=make("div",null,"jumps");
+      for(const n of plane.nodes){
+        const b=button(n.title,()=>move(plane.id+"/"+n.id));
+        b.setAttribute("aria-pressed",String(n.id===node.id));nodes.append(b);
+      }
+      side.append(nodes);
+      const local=(plane.edges??[]).filter(edge=>edge.from===node.id || edge.to===node.id);
+      if(local.length){
+        side.append(make("h3","切面内部关系"));
+        const list=make("ul");
+        for(const edge of local){
+          const a=byRef.get(plane.id+"/"+edge.from).node.title, b=byRef.get(plane.id+"/"+edge.to).node.title;
+          list.append(make("li",a+" → "+b+" · "+edge.label));
+        }
+        side.append(list);
+      }
+      crossRows(model.links.filter(edge=>edge.from===ref || edge.to===ref),ref);
+      if(published.includes(3)&&model.investigations.some(item=>item.ref===ref)) side.append(link("查看对应机制与验证",mechanismUrl(ref)));
+    }
+    draw();
+  }
+  board.addEventListener("pointerdown",event=>{
+    if(selected()||event.button!==0||event.target.closest(".interactive"))return;
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY};moved=false;
+    board.setPointerCapture(event.pointerId);
+  });
+  board.addEventListener("pointermove",event=>{
+    if(!drag||drag.id!==event.pointerId)return;
+    const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+    if(Math.abs(dx)+Math.abs(dy)<2)return;
+    moved=true;yaw+=dx*.006;pitch=Math.min(.72,Math.max(-.72,pitch+dy*.006));
+    drag.x=event.clientX;drag.y=event.clientY;draw();
+  });
+  board.addEventListener("lostpointercapture",()=>{drag=null;moved=false;});
+  window.addEventListener("hashchange",refresh);
+  refresh();
+}
+function renderInvestigations(){
+  const layout=make("div",null,"layout");
+  const items=make("aside",null,"panel"); items.id="topics";
+  const detail=make("article",null,"panel stack");detail.setAttribute("aria-live","polite");
+  layout.append(items,detail);root.append(layout);
+  if(!model.investigations.length){detail.append(make("p","暂无机制记录。"));return;}
+  function draw(){
+    const p=params();
+    const active=model.investigations.find(item=>item.id===p.get("id"))
+      || model.investigations.find(item=>item.ref===p.get("ref"))
+      || model.investigations.find(item=>item.ref===currentRef)
+      || model.investigations[0];
+    items.replaceChildren(make("h2","可探究的问题"),make("hr",null,"divider"));
+    for(const item of model.investigations){
+      const b=button(item.question,()=>{location.hash=new URLSearchParams({id:item.id});});
+      b.setAttribute("aria-pressed",String(item.id===active.id));
+      items.append(b);
+    }
+    const place=byRef.get(active.ref);
+    detail.replaceChildren(make("p",place.plane.title+" → "+place.node.title,"hint"),
+      make("h2",active.question),make("p",active.status,"status"));
+    const facts=make("dl");
+    pair(facts,"原理与机制",active.mechanism);pair(facts,"适用边界",active.boundary);pair(facts,"验证方式",active.experiment);
+    detail.append(facts);
+    const sources=make("div",null,"jumps");
+    for(const item of (Array.isArray(active.source)?active.source:[active.source]).filter(Boolean)){
+      const url=safeSource(item);if(url){const a=link(new URL(url).hostname,url);a.target="_blank";a.rel="noopener noreferrer";sources.append(a);}
+      else sources.append(make("p",item,"hint"));
+    }
+    if(sources.childNodes.length) detail.append(make("h3","依据"),sources);
+    if(published.includes(2))detail.append(link("返回对应二维切面",mapUrl(active.ref)));
+  }
+  window.addEventListener("hashchange",draw);
+  draw();
+  if(model.updates.length){
+    const updates=make("details",null,"panel");
+    updates.style.marginTop="14px";updates.append(make("summary","更新记录"));
+    const list=make("ul",null,"list");
+    for(const item of model.updates)list.append(make("li",item.date+" · "+item.summary));
+    updates.append(list);root.append(updates);
+  }
+}
+if(stage===1)renderProblem();
+if(stage===2)renderMap();
+if(stage===3)renderInvestigations();
+</script>
+</body>
+</html>

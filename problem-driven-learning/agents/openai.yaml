@@ -1,0 +1,6 @@
+interface:
+  display_name: "问题驱动学习"
+  short_description: "从读书、文章与实际问题出发，交替拓展知识广度和深度，逐步形成自己的理解体系"
+  default_prompt: "使用 $problem-driven-learning，从我当前的问题或阅读材料出发，按需拓展广度与深度，帮助我形成可验证、可修正的理解。"
+policy:
+  allow_implicit_invocation: true
