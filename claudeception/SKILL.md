@@ -6,8 +6,9 @@ description: |
   or "extract a skill from this", (3) "what did we learn?", (4) After any task involving
   non-obvious debugging, workarounds, or trial-and-error discovery. Creates new Claude Code
   skills when valuable, reusable knowledge is identified.
-author: Claude Code
-version: 3.0.0
+metadata:
+  author: Claude Code
+  version: "3.0.0"
 allowed-tools:
   - Read
   - Write
@@ -91,16 +92,16 @@ rg -i "getServerSideProps|next.config.js|prisma.schema" "${SKILL_DIRS[@]}" 2>/de
 
 | Found                                            | Action                                                   |
 |--------------------------------------------------|----------------------------------------------------------|
-| Nothing related                                  | Create new                                               |
-| Same trigger and same fix                        | Update existing (e.g., `version: 1.0.0` → `1.1.0`)       |
-| Same trigger, different root cause               | Create new, add `See also:` links both ways              |
-| Partial overlap (same domain, different trigger) | Update existing with new "Variant" subsection            |
-| Same domain, different problem                   | Create new, add `See also: [skill-name]` in Notes        |
+| Nothing related and quality criteria met         | Create a focused skill                                  |
+| Same cause or fix within an existing skill's scope | Update the existing skill with the new evidence or boundary |
+| Similar symptom with a different cause           | Add a variant with a diagnostic check if both fit the existing scope |
+| Distinct problem or workflow                     | Create a separate skill if it meets the quality criteria |
 | Stale or wrong                                   | Mark deprecated in Notes, add replacement link           |
 
 **Versioning:** patch = typos/wording, minor = new scenario, major = breaking changes or deprecation.
 
 If multiple matches, open the closest one and compare Problem/Trigger Conditions before deciding.
+If the existing skill already covers the diagnosis and fix, leave it alone.
 
 ### Step 2: Identify the Knowledge
 
@@ -109,6 +110,10 @@ Analyze what was learned:
 - What was non-obvious about the solution?
 - What would someone need to know to solve this faster next time?
 - What are the exact trigger conditions (error messages, symptoms, contexts)?
+
+Keep failed attempts only when their observed results help rule out a plausible cause, explain the root cause, or distinguish between variants. Record the decisive observation rather than the full retry history.
+
+Put only demonstrated steps in **Solution**. In **Verification**, record what was checked, the relevant conditions, and the observed result. If a hypothesis is useful, label it unverified in **Notes** and state what would confirm it. If no fix was verified, defer creating a solution skill.
 
 ### Step 3: Research Best Practices (When Appropriate)
 
@@ -229,8 +234,8 @@ When `/claudeception` is invoked at the end of a session:
 1. **Review the Session**: Analyze the conversation history for extractable knowledge
 2. **Identify Candidates**: List potential skills with brief justifications
 3. **Prioritize**: Focus on the highest-value, most reusable knowledge
-4. **Extract**: Create skills for the top candidates (typically 1-3 per session)
-5. **Summarize**: Report what skills were created and why
+4. **Extract**: Update matching skills first. Create a skill only for a distinct candidate that meets the quality criteria.
+5. **Summarize**: Report what was updated, created, or deferred and why.
 
 ## Self-Reflection Prompts
 
