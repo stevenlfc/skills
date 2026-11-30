@@ -1,6 +1,0 @@
-interface:
-  display_name: "QFT 提问辅助（旧入口）"
-  short_description: "兼容原有 QFT 调用，提问与确认流程已迁入问题驱动学习 Skill"
-  default_prompt: "使用 $problem-driven-learning 的 QFT 提问流程，给出待我确认的问题清单。"
-policy:
-  allow_implicit_invocation: false
