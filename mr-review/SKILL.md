@@ -1,30 +1,43 @@
 ---
 name: mr-review
-description: Review a merge request / pull request / branch diff in a Java codebase for real defects — bugs that produce wrong data, silent failures, or production incidents. Use when asked to 分析/review 一个 MR、PR、merge、分支改动, or when given an MR number, branch name, or commit range to audit. Read-only — produces a ranked findings report, never edits code.
+description: Review a merge request / pull request / branch diff in a Java codebase for real defects. Resolve GitLab MR links to the source branch and compare pinned revisions without switching the user's current branch. Use for MR/PR links, numbers, branches, or commit ranges. Read-only review; never edits target code.
 ---
 
 # Java MR / PR 代码分析
 
-从一个 diff 里找出**真缺陷**，产出分级报告。
+从一个 diff 里找出**真缺陷**，产出便于人阅读、能直接决定下一步的分级报告。分析可以深入，交付先用业务语言说清“什么情况下出什么问题、该改哪里”，不要把调查过程全部倾倒给读者。
 
-核心信念：**只读 diff 找不到真 bug。** 严重缺陷几乎总在 diff 之外 —— 在被调用但没改的方法里、在字段的定义里、在底层组件的实现里。阶段 2 是这个 skill 的重心。
+核心方法：**不能只读 diff。** 缺陷可能来自被调用但没改的方法、字段契约和底层组件。调查范围可以超出 diff，但归因必须回到本次改动，不能把历史问题算成本次新增。
 
 ## 硬约束：只读
 
-不用 Edit / Write 改仓库代码，不 commit，不 push，不切分支。临时文件只落 `/tmp/`。
+不用 Edit / Write 改被审仓库代码，不 commit，不 push，不切分支，不 stash，不覆盖工作区或暂存区。当前可以停在任意需求分支，不能要求用户先切到 master。
 
-报告结尾问一句"要我改吗"，等用户明确要求再另起一轮动手。用户说"分析"就只分析。
+允许为审查 fetch 对象并写入独立的 `refs/review/` 引用；这不改变当前分支、工作区或暂存区。临时文件放系统临时目录（Windows 用 `$env:TEMP`，Unix 用 `/tmp`），不能混进被审仓库。
+
+用户说“分析”就只给分析和修复建议，等用户明确要求后再动手。不必在每份报告结尾重复询问是否修改。
 
 ## 阶段 0 — 拿到 diff
 
-优先用平台 CLI：
+### 用户给了 MR / PR 链接
+
+先读取 [MR 链接与版本定位](references/mr-link-resolution.md)。从链接识别平台、项目和 MR 编号，读取元数据确认 source branch / source project / target branch，再匹配本地仓库；不能仅用当前目录的 `origin` 和一个 MR 编号推断项目。
+
+用户明确要求比较 `master` 时，以远端 master 为基线；否则以 MR 的目标分支为基线。二者不同时在报告中注明。获取远端版本后固定 `BASE_SHA`、`SOURCE_SHA` 和 `MERGE_BASE_SHA`，后续 diff、搜索、源码读取都使用这些提交。
+
+**拉不到时请用户提供分支名。** MR 元数据和 head ref 均无法可靠取得时，不持续盲目重试、不猜源分支，直接询问“这个 MR 的提交分支名是什么？我可以直接用它和 master 比较，不用切换你当前分支。”基线尚未指定或核实的，另请用户确认目标分支；fork 来源不明时一并要源仓库地址。用明确分支 fetch 并固定 SHA 后继续，注明 MR 关联来自用户提供、未由平台核实；仍无权限或网络不通时，分支名不能替代代码，需已知本地提交或用户提供的 diff/源码。
+
+平台 CLI 可用来读取元数据或核对平台 diff；必须显式指定 MR URL 或项目，不能调用依赖当前分支推断 MR 的裸命令：
 
 ```bash
-gh pr diff <n>                    # GitHub
-glab mr diff <n>                  # GitLab
+gh pr diff <PR_URL>               # GitHub
+glab mr view <MR_URL> --output json
+glab mr diff <MR_URL>             # GitLab，辅助核对
 ```
 
-CLI 不可用（内网、无凭据、只给了分支名）就从本地 ref 重建。先确认基线分支叫什么（`master` / `main` / `develop`）：
+### 用户只给分支或提交范围
+
+确认当前仓库与用户目标一致，再明确基线和提交分支。不要把当前 `HEAD` 或工作区当作提交分支。查询远端默认分支只用于用户没有指定基线且没有 MR 元数据的情况：
 
 ```bash
 git remote show origin | grep 'HEAD branch'
@@ -33,39 +46,45 @@ git remote show origin | grep 'HEAD branch'
 然后：
 
 ```bash
-git log --all --oneline --grep="<issue号/关键词>" | head -20   # 只知道 MR 号或标题时
 git branch -a --sort=-committerdate | head -30
 
-BASE=origin/master; BR=origin/<branch>
-git log --oneline $BASE..$BR                                  # 分支独有 commit
-git merge-base $BASE $BR | xargs git log --oneline -1          # 基线落点
-git merge-base --is-ancestor $BR $BASE && echo 已合入 || echo 未合入
-git diff --stat $BASE...$BR                                    # 三点
+git rev-parse --verify "origin/master^{commit}"
+git rev-parse --verify "origin/<source-branch>^{commit}"
+# 将结果固定为 BASE_SHA 和 SOURCE_SHA；下面占位符替换为实际 SHA
+git log --oneline <BASE_SHA>..<SOURCE_SHA>
+git merge-base <BASE_SHA> <SOURCE_SHA>
+git merge-base --is-ancestor <SOURCE_SHA> <BASE_SHA>
+git diff --stat <BASE_SHA>...<SOURCE_SHA>
 ```
 
 **三点 `...` 不是可选的。** 两点会把基线上的其他改动也算进来，diff stat 可能从 5 个文件膨胀到 300 个，直接把分析带偏。
 
-三个高频坑：
+常见高频坑：
 
 - **同一需求常有多轮 MR。** merge-base 可能落在"前一轮已合入"之后 —— 这时你看的只是 review 修复，不是完整功能。先看 merge-base 判断在看第几轮。
 - **本地 remote-tracking ref 可能过期**，也可能在两次分析之间被别人更新。每次重新分析都重查 ref 现在指向哪，别复用上次结论。用本地快照时在报告里说明。
-- diff 里有 merge commit 时，`git show --cc <merge>` 看有无冲突解决。输出为空 = 无冲突，那这个 merge 本身没有可审内容，要审的是被并入的 commit。
+- **已合入不等于 MR 没有改动。** 如果 source 已是基线祖先，三点 diff 可能为空；需要审查原 MR 时按链接参考文档恢复对应 diff 版本，不把空 diff 报成“无问题”。
+- diff 里有 merge commit 时，`git show --cc <merge>` 只能辅助查看合并结果；空输出不能证明没有冲突解决或行为变化，必要时分别对父提交比较。最终仍审固定版本的净差异。
 
 ## 阶段 1 — 先看形状，再看内容
 
 `--stat` 定范围，然后按模块分批读，别一次拉全量：
 
 ```bash
-git diff $BASE...$BR -- <模块路径>
+git diff <BASE_SHA>...<SOURCE_SHA> -- <模块路径>
 ```
 
 输出过大会被落盘并给你路径 —— Read 那个文件，别重跑命令。
 
 同时判断改动性质，它决定后面查什么：新增功能 / 重构 / 修 bug / 性能优化 / 依赖升级 / 配置变更。
 
+从完整文件列表建立覆盖记录：按模块记录“已检查 / 部分检查 / 未检查”、已追踪链路及缺口。被过滤、截断或因权限无法读取的内容也要入账，不能静默跳过。详见 [证据与复核协议](references/evidence-and-verification.md)。
+
 ## 阶段 2 — 读 diff 之外的代码（核心）
 
 diff 只告诉你"改了什么"，不告诉你"这么改会不会成立"。成立性藏在四个地方，逐个查：
+
+**先保证读的是提交分支的源码。** 默认用 `git show <SOURCE_SHA>:<path>` 和 `git grep -n -e '<symbol>' <SOURCE_SHA> -- <paths>` 查上下文；旧实现用 `MERGE_BASE_SHA`，基线当前行为用 `BASE_SHA`，报告中说明引用版本。不能把普通文件读取、`rg` 当前工作区或当前分支的 CodeGraph 结果直接当成 MR 的证据。CodeGraph 仅在索引确认对应 `SOURCE_SHA` 时用于该版本；否则只作导航线索，结论必须回到目标 SHA 的源码核验。需要文件系统工具时，在临时目录准备该 SHA 的独立快照，不改用户原目录。
 
 ### 2.1 被调用但没被修改的方法 —— 读它的守卫条件和返回语义
 
@@ -146,7 +165,9 @@ private String targetId;
 - 某个 `checkXxx() == true` 后却跳过，看着像判断反了，实际同文件既有用法就是这个语义
 - 某个明显不该入列表的对象仍被加入，实际是靠一个 flag 字段在下游过滤
 
-判定规则：**和仓库既有惯例一致的，就不是这个 MR 的问题。** 但要在报告里单列「核对过、不是问题的」写出来 —— 让作者知道你查过，也避免下一个人再提。
+既有惯例是理解语义的线索，不是正确性证明。对每个候选核对旧版本、上游守卫、下游过滤及本次新增的可达路径；只有证明本次引入或暴露错误，才作为本次缺陷。旧版本同样可触发的历史问题单列，不能混入本次新增数量。
+
+按 [证据与复核协议](references/evidence-and-verification.md) 记录候选，分为 confirmed / needs_validation / rejected；缺少关键事实不能靠高置信措辞补齐。高影响候选（如越权、资金/数据损坏、大范围不可用）交给独立复核者尝试推翻；工具不可用时做第二遍反证检查，并明确标注“非独立复核”，不能假称已独立验证。
 
 措辞分三档，不要混：
 
@@ -154,42 +175,26 @@ private String targetId;
 |---|---|---|
 | 确定的 bug | 直接断言 + 场景推演 | 你能写出具体输入到错误输出的路径 |
 | 需确认业务口径 | 写成问题 | 代码逻辑自洽，但是否符合需求你判断不了 |
-| 风格 / 重复 / 命名 | 归到「零碎」 | 不影响正确性 |
+| 风格 / 重复 / 命名 | 默认省略，用户要求时作为非阻塞建议 | 不影响正确性 |
 
 不确定的写成问题，别当 bug 断言。把三档混在一起会让作者整体打折。
 
 ## 阶段 6 — 报告格式
 
-```
-## MR 定位
-分支、独有 commit 数、diff stat、是否已合入、merge-base 落点、ref 快照说明
+按 [人读报告模板](references/report-format.md) 交付，默认简洁 Markdown，不自动生成 HTML 或另建报告文件：
 
-## 改动意图
-两三句话，编号列出这次做了哪几件事
+1. **结论先行**：先给“建议暂缓合并 / 需确认后再判断 / 未发现阻塞问题”，说明确认的问题数和主要业务影响。这是审查建议，不是平台批准或合并动作。紧接一行 MR 链接、比较分支和改动目的，不先铺 Git 命令与 SHA。
+2. **风险速览**：多问题时用表格列出编号、优先级、问题及后果、处理建议；同根因合并，已确认的问题不能因篇幅被省略。只有一个问题时直接展开，不重复一张表。
+3. **问题说明**：每条按“触发场景 → 实际后果 → 代码证据 → 修复方向”组织。标题写业务后果，例如“重试可能重复扣款”，不要只写“幂等性问题”。默认每个字段 1～2 句，复杂推演放证据详情，不压缩掉必要条件。
+4. **待确认与范围**：业务疑问不混成确定缺陷。最后交代未验证范围、是否运行测试，并记录 source project/branch、MR target、BASE_SHA / SOURCE_SHA / MERGE_BASE_SHA、原分支是否保持不变；历史 diff 或离线快照必须注明。修复复审用“已修复 / 未修复 / 引入新问题”表，省掉重复解释。
 
-## 修对的               ← 增量复审时必须有；首轮也值得写
-✅ 逐条说明为什么这么改是对的
-
-## 必须处理             ← 会导致故障 / 错误数据 / 静默错误结果
-每条：引用代码 → 后果 → 场景推演 → 修法
-
-## 应该处理             ← 性能、可观测性、可维护性
-
-## 零碎
-
-## 核对过、不是问题的
-
-## 建议
-明确说卡哪几条、为什么卡。然后："要我改吗？X/Y 可以直接落，Z 需要你先确认口径。"
-```
-
-按严重度排序，不按文件顺序。**判"必须处理"的唯一标准：会不会导致线上故障、错误数据，或者静默产生错误结果而系统自认为成功。**
+按严重度排序，不按文件顺序。**判“必须处理”的唯一标准：会不会导致线上故障、错误数据，或者静默产生错误结果而系统自认为成功。** 不把普通风格建议抬成阻塞风险。不输出空章节、泛泛表扬或冗长“改动清单”；无确认问题时说明“本次范围内未发现”，不能承诺代码没有缺陷。详细分析仍按阶段 2～5 完成，精简的是报告，不是审查。
 
 ## 增量复审模式
 
 用户第二次让你看同一个 MR（"改了一些，再分析一下"）：
 
-1. 重查 ref 现在指向哪（大概率变了），也重查基线是否前进了
+1. 从同一 MR 链接重新读取元数据并获取引用，固定新 SOURCE_SHA 与 BASE_SHA，不使用当前 HEAD；也重查基线是否前进了
 2. `git diff <上次的 head> <现在的 head>` —— 先只看增量
 3. 上次每条 finding 逐条给结论：**修了 / 没修 / 修的方式引入了新问题**
 4. 重点查第三种。**上一版的 bug 常常在掩盖下一个 bug** —— 比如"无限重试"掩盖了"限流失败也被计入重试次数"，加上重试上限后，限流反而变成了任务杀手。
@@ -197,7 +202,7 @@ private String targetId;
 
 ## 环境
 
-- 平台 CLI 无凭据时 `gh` / `glab` / `git fetch` 会直接失败，别浪费轮次重试，转本地 ref 重建
+- 平台 CLI 无凭据不代表 Git fetch 也不可用，两者分别判断。按链接参考文档尝试可验证的元数据来源与 MR head ref；均不可用时才用已知的本地快照，并说明限制。不能靠 MR 号、提交标题或当前分支猜提交分支。
 - **zsh 会把 `"$var:path"` 里的 `:h` `:t` 当参数修饰符**，即使在双引号内。`git show "$REF:src/Foo.java"` 可能被吃掉字符导致 `ambiguous argument`。解法：用完整字面量，或 `git show <字面量> > /tmp/x` 再 Read
 - `grep --include=*.java` 在 zsh 要引号：`--include="*.java"`
 - macOS 无 `timeout` 命令
