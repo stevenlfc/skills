@@ -1,5 +1,5 @@
 ---
-description: "Install book-to-skill as an agent skill for Claude Code, GitHub Copilot CLI, Amp, Codex, Hermes Agent and OpenCode, OpenClaw, or as a standalone pip CLI. Every host path and optional extractor covered."
+description: "Install book-to-skill as an Agent Skill for any Agent Skills host (GitHub Copilot CLI, Amp, Claude Code, Codex, Hermes Agent, OpenCode, OpenClaw), or as a standalone pip CLI. Every host path and optional extractor covered."
 
 seo_title: "Install book-to-skill - Claude Code, Copilot CLI, Amp, Hermes, OpenCode, OpenClaw, or pip"---
 
@@ -98,7 +98,7 @@ Hermes does not load project-local skills from `.hermes/skills/` or
 Copy this into your Claude Code session:
 
 ```
-Install book-to-skill: https://raw.githubusercontent.com/virgiliojr94/book-to-skill/master/SKILL.md
+Install book-to-skill: https://github.com/virgiliojr94/book-to-skill
 ```
 
 Or manually using standard `git clone` (ensures modular engine files are fetched correctly):

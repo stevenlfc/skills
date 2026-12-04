@@ -6,6 +6,8 @@ Primary source: [He et al., *Is Progressive Disclosure All You Need for Long-Con
 
 This plan converts the paper's useful findings into a sequence of falsifiable, low-waste experiments for `book-to-skill`. It is intentionally written so another coding agent can resume from the repository, locate the next task, implement it, prove it, record evidence, and continue without reconstructing the entire discussion.
 
+The public methodology and reproduction steps for the EVAL-001 dataset (issue #374) are in [`docs/eval001-methodology.md`](../eval001-methodology.md).
+
 The goal is not to copy the paper's implementation. The goal is to answer the questions the paper leaves open for the **current** `book-to-skill` architecture.
 
 ---
@@ -211,7 +213,7 @@ Status values:
 | PD-01 | DONE | Implement deterministic manifest + hashing + budget schema | PD-00 | no |
 | PD-02 | DONE | Implement fixture/replay scorer with trajectory metrics | PD-01 | no |
 | PD-03 | DONE | Implement paper-flat baseline pack builder | PD-01 | no |
-| PD-04 | BLOCKED | Add dry-run/live runner contract and first harness adapter | PD-02, PD-03 | no |
+| PD-04 | IN_PROGRESS | Add dry-run/live runner contract and first harness adapter | PD-02, PD-03 | no |
 | PD-05 | BLOCKED | Representation experiment: raw payload vs structured B2S payload | PD-04 | no |
 | PD-06 | BLOCKED | Automatic vs explicit activation experiment | PD-04 | no |
 | PD-07 | BLOCKED | Routing metadata ablation | PD-04 | no |
@@ -552,7 +554,7 @@ Agents update this table when a task changes status. Keep entries short; link to
 | PD-01 | DONE | — | `tests/evals/test_manifest.py` | Deterministic manifest, source SHA-256, budget/secret validation |
 | PD-02 | DONE | — | `tests/evals/test_score.py`, `test_replay.py`, `test_score_robustness.py` | Offline trajectory scorer and replay runner; negative usage accounting regression (#283) |
 | PD-03 | DONE | — | `tests/evals/test_paper_flat.py` | Synthetic paper-flat baseline builder |
-| PD-04 | BLOCKED | — | — | waits for PD-02/03 |
+| PD-04 | IN_PROGRESS | #371 | `tests/evals/test_run.py` | offline verified (runner, dry-run, budget gate, fixture/replay adapter); live smoke blocked pending a separate pre-registered budget issue |
 | PD-05 | BLOCKED | — | — | primary representation experiment |
 | PD-06 | BLOCKED | — | — | host capability dependent |
 | PD-07 | BLOCKED | — | — | no production metadata change before this |
