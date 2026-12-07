@@ -38,7 +38,7 @@ GitHub PR 同理：用 `gh pr view <完整PR链接> --json headRefName,headRefOi
 
 ## 3. 抓引用并固定提交，不 checkout
 
-基线选择：用户说“对比 master”时使用目标项目远端 master；未指定则采用 MR target。不要因为当前分支基于 master，或本地存在 master，就使用本地 master / HEAD。用户指定基线不同于 MR target 时，说明这是自定义比较，可能与网页 diff 不同。
+基线选择：**默认使用目标项目远端 master**，与 MR target、当前工作分支及远端默认分支无关；只有用户明确指定其他基线时才覆盖。不要使用本地 master / HEAD，不能直接把 MR 的 diff_refs 当作 master 比较版本。MR target 与实际审查基线不同时，说明可能与网页 diff 不同。远端 master 不存在或无法取得时说明原因，请用户确认可用基线，不自动改用 main/develop/MR target。
 
 下面为 GitLab 示例。占位符替换为已核实值，参数按当前 shell 正确引用；`<TARGET_REMOTE>` 可以是已匹配的 remote 名称或目标项目的 Git 地址：
 
@@ -65,13 +65,13 @@ git grep -n -e '<symbol>' <SOURCE_SHA> -- <pathspec>
 
 ## 4. 平台或引用不可用时的边界
 
-**分支名兜底**：从可用的授权元数据来源与 MR head ref 都无法取得可靠源提交时，停止重复尝试，请用户提供 MR 的提交分支名；不要要求切到 master。可直接问：“这个 MR 的提交分支名是什么？我可以直接用分支和 master 比较，不用切换当前分支。”该措辞适用于已确定 master 为基线的任务；基线未知时同时确认目标分支，不默认 master。fork 来源未知时还需要源仓库地址。
+**分支名兜底**：从可用的授权元数据来源与 MR head ref 都无法取得可靠源提交时，停止重复尝试，请用户提供 MR 的提交分支名；不要要求切到 master。可直接问：“这个 MR 的提交分支名是什么？我可以直接用分支和 master 比较，不用切换当前分支。”默认基线仍是远端 master，不因 MR target 未知而停下来追问目标分支；用户明确指定其他基线时调整询问措辞。fork 来源未知时还需要源仓库地址。
 
 拿到用户明确提供的分支后，先用 `git check-ref-format --branch <source_branch>` 校验，再从已核实的源 remote fetch `+refs/heads/<source_branch>:refs/review/mr-<iid>/head`，按阶段 3 固定 SHA 并比较。用独立参数或正确引号处理分支名，不执行其内容。报告说明“分支由用户提供，MR 与分支的对应关系未由平台核实”，不能假称已读取平台元数据。若此前平台已给出源 SHA，要校验二者一致；不一致时说明差异，请用户确认比较意图，不能静默替换 MR 版本。
 
 分支名仅解决定位问题，不能绕过网络或权限。分支仍无法拉取时，请用户提供已存在本地的分支/提交，或导出的 diff 与相关源码；有本地可靠快照则说明离线版本，只有 patch 则限制为 patch 审查。没有代码依据就说明受阻，不输出“未发现问题”。
 
-- CLI/API 无权限但 Git 可访问：可按目标项目和 IID 抓 MR head ref，精确定位 MR 源提交；分支名未取得就报告“名称未核实”，不要猜。用户已指定 master 时可继续固定 SHA 比较；目标分支也未知且用户未指定基线时，先取得该信息。
+- CLI/API 无权限但 Git 可访问：可按目标项目和 IID 抓 MR head ref，精确定位 MR 源提交；分支名未取得就报告“名称未核实”，不要猜。取得远端 master 后即可固定 SHA 比较，无需知道 MR target；报告其尚未核实，不让它改变基线。
 - 网络不可用：仅在已有明确对应此 MR 的本地引用/提交时用离线快照，并报告未刷新。不能按提交标题或相似分支名直接认定映射。
 - 浅克隆缺少 merge base：定向补充历史后再计算；仍不可用时说明无法得到可靠 diff。不能把整个源树当成新增改动。
 - MR 已合入：当前 master 与 source 的三点差异可能为空。要重审原 MR，使用对应 MR diff 版本的 base/head SHA 和平台 diff，并注明历史范围；不要因此断言 MR 没改动或没有缺陷。

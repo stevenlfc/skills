@@ -1,0 +1,4 @@
+interface:
+  display_name: "Service Lobby 工具命名审阅"
+  short_description: "按接口源码盘点工具、核对MCP引用并生成八列HTML拟名审阅稿"
+  default_prompt: "使用 $service-lobby-tool-review 盘点指定环境和范围的工具，追踪接口实现，生成八列HTML审阅稿并对比两环境拟名差异。"

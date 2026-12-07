@@ -1,6 +1,6 @@
 ---
 name: mr-review
-description: Review a merge request / pull request / branch diff in a Java codebase for real defects. Resolve GitLab MR links to the source branch and compare pinned revisions without switching the user's current branch. Use for MR/PR links, numbers, branches, or commit ranges. Read-only review; never edits target code.
+description: Review a merge request / pull request / branch diff in a Java codebase for real defects. Resolve GitLab MR links to the source branch and compare against remote master by default using pinned revisions without switching the user's current branch. Use for MR/PR links, numbers, branches, or commit ranges. Read-only review; never edits target code.
 ---
 
 # Java MR / PR 代码分析
@@ -23,9 +23,9 @@ description: Review a merge request / pull request / branch diff in a Java codeb
 
 先读取 [MR 链接与版本定位](references/mr-link-resolution.md)。从链接识别平台、项目和 MR 编号，读取元数据确认 source branch / source project / target branch，再匹配本地仓库；不能仅用当前目录的 `origin` 和一个 MR 编号推断项目。
 
-用户明确要求比较 `master` 时，以远端 master 为基线；否则以 MR 的目标分支为基线。二者不同时在报告中注明。获取远端版本后固定 `BASE_SHA`、`SOURCE_SHA` 和 `MERGE_BASE_SHA`，后续 diff、搜索、源码读取都使用这些提交。
+**默认始终与目标项目的远端 `master` 比较**，不使用当前分支、远端默认分支或 MR target 自动替代；只有用户明确指定其他基线时才覆盖。MR target 只作为元数据记录，与审查基线不同时在报告中注明，网页 diff 可能因此不同。远端没有 master 或无法取得时，说明原因并请用户确认可用基线，不静默回退到 main/develop/MR target。获取远端版本后固定 `BASE_SHA`、`SOURCE_SHA` 和 `MERGE_BASE_SHA`，后续 diff、搜索、源码读取都使用这些提交。
 
-**拉不到时请用户提供分支名。** MR 元数据和 head ref 均无法可靠取得时，不持续盲目重试、不猜源分支，直接询问“这个 MR 的提交分支名是什么？我可以直接用它和 master 比较，不用切换你当前分支。”基线尚未指定或核实的，另请用户确认目标分支；fork 来源不明时一并要源仓库地址。用明确分支 fetch 并固定 SHA 后继续，注明 MR 关联来自用户提供、未由平台核实；仍无权限或网络不通时，分支名不能替代代码，需已知本地提交或用户提供的 diff/源码。
+**拉不到时请用户提供分支名。** MR 元数据和 head ref 均无法可靠取得时，不持续盲目重试、不猜源分支，直接询问“这个 MR 的提交分支名是什么？我可以直接用它和 master 比较，不用切换你当前分支。”默认基线仍为远端 master，不必因 MR target 未知另问目标分支；fork 来源不明时一并要源仓库地址。用明确分支 fetch 并固定 SHA 后继续，注明 MR 关联来自用户提供、未由平台核实；仍无权限或网络不通时，分支名不能替代代码，需已知本地提交或用户提供的 diff/源码。
 
 平台 CLI 可用来读取元数据或核对平台 diff；必须显式指定 MR URL 或项目，不能调用依赖当前分支推断 MR 的裸命令：
 
@@ -37,19 +37,15 @@ glab mr diff <MR_URL>             # GitLab，辅助核对
 
 ### 用户只给分支或提交范围
 
-确认当前仓库与用户目标一致，再明确基线和提交分支。不要把当前 `HEAD` 或工作区当作提交分支。查询远端默认分支只用于用户没有指定基线且没有 MR 元数据的情况：
-
-```bash
-git remote show origin | grep 'HEAD branch'
-```
-
-然后：
+确认当前仓库与用户目标一致，基线仍默认远端 master，再明确提交分支。不要把当前 `HEAD` 或工作区当作提交分支，也不查询远端默认分支来替代 master。以下 origin 必须是已核实的项目 remote；不同则替换，用户明确指定其他基线时相应替换 master：
 
 ```bash
 git branch -a --sort=-committerdate | head -30
 
-git rev-parse --verify "origin/master^{commit}"
-git rev-parse --verify "origin/<source-branch>^{commit}"
+git fetch --no-tags --no-write-fetch-head origin +refs/heads/master:refs/review/branch/base
+git fetch --no-tags --no-write-fetch-head origin +refs/heads/<source-branch>:refs/review/branch/head
+git rev-parse --verify "refs/review/branch/base^{commit}"
+git rev-parse --verify "refs/review/branch/head^{commit}"
 # 将结果固定为 BASE_SHA 和 SOURCE_SHA；下面占位符替换为实际 SHA
 git log --oneline <BASE_SHA>..<SOURCE_SHA>
 git merge-base <BASE_SHA> <SOURCE_SHA>

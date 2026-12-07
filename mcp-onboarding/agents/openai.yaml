@@ -1,0 +1,4 @@
+interface:
+  display_name: "MCP 接入与配置门禁"
+  short_description: "已有 MCP 更新先检查应用工具开关并发布，人工确认后更新 KERA"
+  default_prompt: "使用 $mcp-onboarding 区分新建与更新。更新已有 MCP 时先回查并确认后台配置，再进入对应环境应用的 MCP Server管理检查新增/修改工具开关，按需开启、保存修改并发布应用配置。回查并等待平台人工确认后，才到 KERA 原 MCP 详情更新MCP配置，再回查并请用户确认结果。"
