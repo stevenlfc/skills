@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/Egonex-AI/Understand-Anything",
+  "commit": "b232f356446295e4eaa05b9b285e08ce5cd5e8a0",
+  "pluginVersion": "2.9.8",
+  "snapshot": "tracked-source-only",
+  "skillsPath": "understand-anything-plugin/skills"
+}
