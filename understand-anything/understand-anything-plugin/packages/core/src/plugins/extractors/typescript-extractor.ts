@@ -1,7 +1,18 @@
 import type { StructuralAnalysis, CallGraphEntry } from "../../types.js";
 import type { LanguageExtractor, TreeSitterNode } from "./types.js";
-import { getStringValue } from "./base-extractor.js";
+import { FILE_SCOPE_CALLER } from "./types.js";
+import { traverse } from "./base-extractor.js";
+import ts from "typescript";
 import { collectValueFunctions, extractValueFunctions } from "./typescript-values.js";
+import { commonJsExports, requireBindings } from "./typescript-commonjs.js";
+import { createTypeScriptBindings, type TypeScriptBindings } from "./typescript-bindings.js";
+
+function getStringValue(node: TreeSitterNode): string {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, node.text,
+    message => { throw new SyntaxError(message.message); });
+  if (scanner.scan() !== ts.SyntaxKind.StringLiteral) throw new Error("Expected a module string literal");
+  return scanner.getTokenValue();
+}
 
 /**
  * Extract parameter names from a formal_parameters node.
@@ -100,6 +111,37 @@ function extractImportSpecifiers(
 }
 
 /**
+ * Extract the specifiers of a re-export statement: the exported names for
+ * `export { a, b as c } from "..."`, `* as ns` for a namespace re-export and
+ * `*` for `export * from "..."`.
+ */
+function extractReexportSpecifiers(exportStatement: TreeSitterNode): string[] {
+  const specifiers: string[] = [];
+  for (let i = 0; i < exportStatement.childCount; i++) {
+    const child = exportStatement.child(i);
+    if (!child) continue;
+    if (child.type === "export_clause") {
+      for (let j = 0; j < child.childCount; j++) {
+        const spec = child.child(j);
+        if (spec && spec.type === "export_specifier") {
+          const alias = spec.childForFieldName("alias");
+          const name = spec.childForFieldName("name");
+          specifiers.push(alias ? alias.text : name ? name.text : spec.text);
+        }
+      }
+    } else if (child.type === "namespace_export") {
+      const ident = child.children.find(
+        (c) => c.type === "identifier" || c.type === "string",
+      );
+      if (ident) specifiers.push("* as " + ident.text);
+    } else if (child.type === "*") {
+      specifiers.push("*");
+    }
+  }
+  return specifiers;
+}
+
+/**
  * TypeScript/JavaScript extractor.
  *
  * Handles structural analysis and call-graph extraction for
@@ -114,6 +156,7 @@ export class TypeScriptExtractor implements LanguageExtractor {
     const imports: StructuralAnalysis["imports"] = [];
     const exports: StructuralAnalysis["exports"] = [];
     const exportedNames = new Set<string>();
+    const bindings = createTypeScriptBindings(rootNode);
 
     for (let i = 0; i < rootNode.childCount; i++) {
       const node = rootNode.child(i);
@@ -125,9 +168,54 @@ export class TypeScriptExtractor implements LanguageExtractor {
         imports,
         exports,
         exportedNames,
+        bindings,
       );
     }
 
+    let hasImportEquals = false;
+    let hasJsx = false;
+    traverse(rootNode, (node) => {
+      hasImportEquals ||= node.type === "import_require_clause" || node.type === "import_alias";
+      hasJsx ||= node.type.startsWith("jsx_");
+      for (const exported of commonJsExports(node, bindings)) {
+        if (!exportedNames.has(exported.name)) {
+          exports.push(exported);
+          exportedNames.add(exported.name);
+        }
+      }
+      if (node.type !== "call_expression") return;
+      const callee = node.childForFieldName("function");
+      const isRequire = callee?.type === "identifier" && callee.text === "require" && bindings.isUnbound("require", callee);
+      const isDynamic = callee?.type === "import";
+      if (!isRequire && !isDynamic) return;
+      const argument = node.childForFieldName("arguments")?.namedChildren.find(child => child.type !== "comment");
+      if (argument?.type !== "string") return;
+      imports.push({
+        source: getStringValue(argument),
+        specifiers: isRequire ? requireBindings(node) : [],
+        lineNumber: node.startPosition.row + 1,
+        ...(isRequire ? { isRequire: true } : { isDynamic: true }),
+      });
+    });
+
+    if (hasImportEquals) {
+      const sourceFile = ts.createSourceFile(hasJsx ? "module.tsx" : "module.ts", rootNode.text, ts.ScriptTarget.Latest);
+      const collectImportEquals = (node: ts.Node): void => {
+        if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+          const source = node.moduleReference.expression;
+          if (source && ts.isStringLiteral(source)) {
+            imports.push({
+              source: source.text,
+              specifiers: [node.name.text],
+              lineNumber: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + rootNode.startPosition.row + 1,
+              isRequire: true,
+            });
+          }
+        }
+        ts.forEachChild(node, collectImportEquals);
+      };
+      collectImportEquals(sourceFile);
+    }
     return { functions, classes, imports, exports };
   }
 
@@ -137,6 +225,19 @@ export class TypeScriptExtractor implements LanguageExtractor {
     const values = collectValueFunctions(rootNode);
 
     const walkForCalls = (node: TreeSitterNode) => {
+      if (["public_field_definition", "field_definition", "property_definition"].includes(node.type)
+        && !node.children.some(child => child.type === "static")) {
+        const value = node.childForFieldName("value");
+        let declaration = node.parent;
+        while (declaration && !["class_declaration", "class"].includes(declaration.type)) declaration = declaration.parent;
+        const className = declaration?.childForFieldName("name")?.text ?? `<class@${node.startPosition.row + 1}>`;
+        for (const child of node.namedChildren) {
+          if (child.id === value?.id) functionStack.push(`${className}.<instance_initializer>`);
+          walkForCalls(child);
+          if (child.id === value?.id) functionStack.pop();
+        }
+        return;
+      }
       const isFunctionLike =
         node.type === "function_declaration" ||
         node.type === "generator_function_declaration" ||
@@ -172,17 +273,16 @@ export class TypeScriptExtractor implements LanguageExtractor {
             name = "default";
           }
         }
-        if (name) {
-          functionStack.push(name);
-          pushedName = true;
-        }
+        functionStack.push(name ?? `<anonymous@${node.startPosition.row + 1}:${node.startPosition.column + 1}>`);
+        pushedName = true;
       }
 
       if (node.type === "call_expression") {
         const callee = node.childForFieldName("function");
-        if (callee && functionStack.length > 0) {
+        const caller = functionStack.length > 0 ? functionStack[functionStack.length - 1] : FILE_SCOPE_CALLER;
+        if (callee && caller) {
           entries.push({
-            caller: functionStack[functionStack.length - 1],
+            caller,
             callee: callee.text,
             lineNumber: node.startPosition.row + 1,
           });
@@ -213,6 +313,7 @@ export class TypeScriptExtractor implements LanguageExtractor {
     imports: StructuralAnalysis["imports"],
     exports: StructuralAnalysis["exports"],
     exportedNames: Set<string>,
+    bindings: TypeScriptBindings,
   ): void {
     switch (node.type) {
       case "function_declaration":
@@ -227,7 +328,8 @@ export class TypeScriptExtractor implements LanguageExtractor {
 
       case "lexical_declaration":
       case "variable_declaration":
-        this.extractVariableDeclarations(node, functions);
+      case "expression_statement":
+        this.extractVariableDeclarations(node, functions, bindings);
         break;
 
       case "import_statement":
@@ -242,6 +344,7 @@ export class TypeScriptExtractor implements LanguageExtractor {
           imports,
           exports,
           exportedNames,
+          bindings,
         );
         break;
     }
@@ -281,12 +384,14 @@ export class TypeScriptExtractor implements LanguageExtractor {
   private extractClass(
     node: TreeSitterNode,
     classes: StructuralAnalysis["classes"],
+    anonymousName?: string,
   ): void {
     const nameNode = node.children.find(
       (c) =>
         c.type === "type_identifier" || c.type === "identifier",
     );
-    if (!nameNode) return;
+    const name = nameNode?.text ?? anonymousName;
+    if (!name) return;
 
     const methods: string[] = [];
     const properties: string[] = [];
@@ -320,7 +425,7 @@ export class TypeScriptExtractor implements LanguageExtractor {
     }
 
     classes.push({
-      name: nameNode.text,
+      name,
       lineRange: [
         node.startPosition.row + 1,
         node.endPosition.row + 1,
@@ -333,8 +438,9 @@ export class TypeScriptExtractor implements LanguageExtractor {
   private extractVariableDeclarations(
     node: TreeSitterNode,
     functions: StructuralAnalysis["functions"],
+    bindings: TypeScriptBindings,
   ): void {
-    for (const { name, node: fnNode, rangeNode } of extractValueFunctions(node)) {
+    for (const { name, node: fnNode, rangeNode } of extractValueFunctions(node, bindings)) {
       const params = extractParams(
         fnNode.childForFieldName("parameters") ?? fnNode.childForFieldName("parameter") ??
           fnNode.children.find((c) => c.type === "formal_parameters") ??
@@ -384,10 +490,33 @@ export class TypeScriptExtractor implements LanguageExtractor {
     node: TreeSitterNode,
     functions: StructuralAnalysis["functions"],
     classes: StructuralAnalysis["classes"],
-    _imports: StructuralAnalysis["imports"],
+    imports: StructuralAnalysis["imports"],
     exports: StructuralAnalysis["exports"],
     exportedNames: Set<string>,
+    bindings: TypeScriptBindings,
   ): void {
+    // Re-exports (`export * from "./a"`, `export * as ns from "./a"`,
+    // `export { x } from "./a"`) depend on the source module exactly like an
+    // import does. Barrel files consist almost entirely of these, so without
+    // recording them every barrel looks edgeless to the import resolver.
+    const value = node.childForFieldName("value");
+    if (value && !["generator_function", "function_declaration", "class_declaration"].includes(value.type)) {
+      this.extractVariableDeclarations(node, functions, bindings);
+      if (value.type === "class") this.extractClass(value, classes, "default");
+      if (!exportedNames.has("default")) {
+        exports.push({ name: "default", lineNumber: node.startPosition.row + 1, isDefault: true });
+        exportedNames.add("default");
+      }
+    }
+    const sourceNode = node.childForFieldName("source");
+    if (sourceNode) {
+      imports.push({
+        source: getStringValue(sourceNode),
+        specifiers: extractReexportSpecifiers(node),
+        lineNumber: node.startPosition.row + 1,
+      });
+    }
+
     for (let j = 0; j < node.childCount; j++) {
       const child = node.child(j);
       if (!child) continue;
@@ -449,7 +578,7 @@ export class TypeScriptExtractor implements LanguageExtractor {
 
         case "lexical_declaration":
         case "variable_declaration": {
-          this.extractVariableDeclarations(child, functions);
+          this.extractVariableDeclarations(child, functions, bindings);
           for (let k = 0; k < child.childCount; k++) {
             const declarator = child.child(k);
             if (

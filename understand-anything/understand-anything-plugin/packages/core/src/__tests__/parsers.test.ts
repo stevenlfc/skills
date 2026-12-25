@@ -100,12 +100,6 @@ describe("YAMLConfigParser", () => {
     expect(result.sections!.map(s => s.name)).toContain("services");
   });
 
-  it("handles invalid YAML gracefully", () => {
-    const content = "invalid: yaml: content: [[[";
-    const result = parser.analyzeFile("broken.yaml", content);
-    expect(result.sections).toBeDefined();
-  });
-
   it("declares yaml-flavored special formats so the registry can route them here", () => {
     // Regression: docker-compose / kubernetes / github-actions / openapi
     // were tagged with non-`yaml` ids by LanguageRegistry, so the parser

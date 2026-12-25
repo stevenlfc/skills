@@ -11,9 +11,8 @@
  * A generated-artifact-only SKIP deliberately advances nothing.
  */
 
-import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   existsSync,
   readFileSync,
@@ -23,19 +22,12 @@ import {
 import { validateIncrementalSymbols, formatSymbolReport } from './validate-incremental-symbols.mjs';
 import { incrementalAnalysisReport, readIncrementalFailures } from './incremental-analysis-report.mjs';
 import { verifySourceSnapshot } from './full-analysis-contract.mjs';
+import { validateIncrementalBatches } from './analysis-resume.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const pluginRoot = resolve(__dirname, '../..');
-const require = createRequire(resolve(pluginRoot, 'package.json'));
-
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
-
-const { commitAnalysisPublication, FINGERPRINT_ANALYSIS_POLICY, recoverAnalysisPublication, resolveUaDir, stageAnalysisPublication, validateGraph } = core;
+import { commitAnalysisPublication, recoverAnalysisPublication, stageAnalysisPublication } from '../../packages/core/dist/persistence/publication.js';
+import { FINGERPRINT_ANALYSIS_POLICY } from '../../packages/core/dist/fingerprint.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
+import { validateGraph } from '../../packages/core/dist/schema.js';
 const LAYER_NODE_TYPES = new Set([
   'file',
   'config',
@@ -394,12 +386,8 @@ function projectMetadata(previousProject, plan, scan) {
   };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  if (args.length !== 1 || args[0].startsWith('--')) {
-    throw new Error('Usage: node finalize-incremental.mjs <projectRoot>');
-  }
-  const projectRoot = realpathSync(args[0]);
+export async function finalizeIncremental(root) {
+  const projectRoot = realpathSync(root);
   const uaDir = resolveUaDir(projectRoot);
   recoverAnalysisPublication(uaDir);
   const intermediateDir = join(uaDir, 'intermediate');
@@ -407,6 +395,7 @@ async function main() {
   const patch = readJson(join(intermediateDir, 'fingerprint-patch.json'));
   const scan = readJson(join(intermediateDir, 'scan-result.json'), { totalFiles: 0 });
   if (!plan || !patch) throw new Error('Incremental plan or fingerprint patch is missing');
+  validateIncrementalBatches(projectRoot);
   const failures = readIncrementalFailures(intermediateDir, plan);
   const failedPaths = new Set(failures.flatMap(failure => failure.filePath ? [failure.filePath] : []));
   const failedPhases = new Set(failures.filter(failure => !failure.filePath).map(failure => failure.stage));
@@ -437,8 +426,7 @@ async function main() {
     throw new Error('SKIP cannot publish changed or deleted analyzed files');
   }
   if (plan.action === 'SKIP' && isGeneratedOnly(plan)) {
-    process.stdout.write('Generated artifacts only: analysis baseline unchanged\n');
-    return;
+    return { action: plan.action, generatedOnly: true };
   }
 
   const graphPath = join(uaDir, 'knowledge-graph.json');
@@ -534,9 +522,13 @@ async function main() {
   stageAnalysisPublication(uaDir, { 'knowledge-graph.json': publishedGraph, 'fingerprints.json': fingerprints, 'meta.json': meta });
   commitAnalysisPublication(uaDir);
   rmSync(join(intermediateDir, 'incremental-baseline.json'), { force: true });
-  process.stdout.write(
-    `Incremental update finalized: ${plan.action}; status=${publishedAnalysis?.status ?? 'complete'}; analyzedFiles=${publishedAnalysis?.completedFiles.length ?? scan.totalFiles}/${scan.totalFiles}\n`,
-  );
+  return {
+    action: plan.action,
+    generatedOnly: false,
+    status: publishedAnalysis?.status ?? 'complete',
+    analyzedFiles: publishedAnalysis?.completedFiles.length ?? scan.totalFiles,
+    totalFiles: scan.totalFiles,
+  };
 }
 
 function isCliEntry() {
@@ -550,7 +542,14 @@ function isCliEntry() {
 
 if (isCliEntry()) {
   try {
-    await main();
+    const args = process.argv.slice(2);
+    if (args.length !== 1 || args[0].startsWith('--')) {
+      throw new Error('Usage: node finalize-incremental.mjs <projectRoot>');
+    }
+    const result = await finalizeIncremental(args[0]);
+    process.stdout.write(result.generatedOnly
+      ? 'Generated artifacts only: analysis baseline unchanged\n'
+      : `Incremental update finalized: ${result.action}; status=${result.status}; analyzedFiles=${result.analyzedFiles}/${result.totalFiles}\n`);
   } catch (error) {
     process.stderr.write(`finalize-incremental.mjs failed: ${error.message}\n${error.stack}\n`);
     process.exit(1);
