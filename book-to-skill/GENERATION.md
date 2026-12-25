@@ -193,7 +193,6 @@ the relevant chapter file before answering.
 - [glossary.md](glossary.md) — all key terms with definitions
 - [patterns.md](patterns.md) — all techniques and design patterns
 - [cheatsheet.md](cheatsheet.md) — quick reference tables and decision guides
-- Full text: `<output_text from metadata.json>` — grep it for depth the chapter files omit (local extraction, not shipped)
 
 ---
 
@@ -205,7 +204,7 @@ or ask the agent directly.
 <if images_dropped > 5: state that N source images were not read>
 ```
 
-*(For Mode 2 Search & Read, omit the `Full text:` line and append the provenance & coverage summary from `references/search-and-read.md` under `Scope & Limits`.)*
+*(For Mode 2 Search & Read, append the provenance & coverage summary from `references/search-and-read.md` under `Scope & Limits`.)*
 
 ---
 
@@ -230,6 +229,8 @@ SKILL_CONVERTER_ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 ```
 
 Run it before reporting success: each claim must sit inside its chapter's span in `full_text.txt`, and each Worked Example needs recorded terms. Exit 2 means bad inputs (fix paths or spans); exit 1 means ungrounded: fix the chapter **against the source text**, then re-run. Never edit `grounding.json` to hide a finding; do not publish until it passes.
+
+**Mode 2 Search & Read:** skip this check, since Mode 2 never stores `full_text.txt`. Instead, add this line under `Scope & Limits`: "The fidelity check against the source text (Step 9.5b) did not run, because Search & Read does not store the source text."
 
 ---
 

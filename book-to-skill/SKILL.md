@@ -255,7 +255,7 @@ fi
 "$PYTHON_BIN" "$SCRIPT_PATH" $INPUT_PATHS --mode <BOOK_TYPE> --install-missing ask
 ```
 
-Before extraction, the script checks optional Python packages needed for the detected format. If a better extractor is missing, it prompts the user with the available fallback. Non-interactive sessions default to fallback unless install mode is explicitly `yes`.
+Before extraction, the script checks optional Python packages needed for the detected format. If a better extractor is missing, it asks at a terminal, else uses the fallback. If it can't ask, tell the user; rerun with `--install-missing yes` only if they agree.
 
 **Tip — preflight the environment:** run `"$PYTHON_BIN" "$SCRIPT_PATH" --check` to print a per-format report of which extractors are installed and the exact command to install whatever is missing, without processing any file. Useful when a user reports a setup or quality problem.
 
@@ -281,9 +281,9 @@ Read this run's `metadata.json` (the `Meta ->` path from the extraction output) 
 <if images_dropped > 5: warn that N source images were not read>
 📄 Combined Pages/Sections: ~<N> | Words: ~<N> | Total tokens: ~<N>K
 
-💰 Estimated token cost (Full Conversion / Update):
+💰 Estimated token cost (Full Conversion):
    Input  (reading + prompts): ~<N>K tokens
-   Output (skill files generated/updated):  ~<N>K tokens
+   Output (skill files generated):  ~<N>K tokens
    Total:                           ~<N>K tokens
 
    Cost: multiply the token counts above by your model's current
@@ -292,10 +292,10 @@ Read this run's `metadata.json` (the `Meta ->` path from the extraction output) 
 
    ⏱  Estimated time: ~<N> minutes
 
-📁 Files to be generated/updated:
+📁 Files to be generated:
    SKILL.md + chapter files + glossary + patterns + cheatsheet
 
-➡  Proceed with Full Conversion / Update? (or type "analyze only" to preview first)
+➡  Proceed with Full Conversion? (or type "analyze only" to preview first)
 ```
 
 **How to estimate:**
@@ -304,7 +304,7 @@ Read this run's `metadata.json` (the `Meta ->` path from the extraction output) 
   - Per-chapter budget midpoint by `BOOK_TYPE` (DEPTH is decided later in Step 4 and can raise it): `text` ≈ 1,000, `technical` ≈ 1,800. If the user has already indicated reference-only vs deep study, use the matching row of the Step 7 matrix.
 - Cost: report the token counts and multiply by the user's current per-1M-token input/output rates. Do NOT hardcode dollar figures — model names and prices change; if you show one, label it an estimate and date it.
 
-Wait for the user to confirm before proceeding. If they say "analyze only", switch to Mode 2.
+Wait for the user to confirm before proceeding. If they say "analyze only", switch to the Analyze Only mode.
 
 ---
 
@@ -372,7 +372,7 @@ Then read the Table of Contents section if present to map all chapters.
 
 ---
 
-## Step 4 — Ask purpose (Full Conversion only)
+## Step 4 — Ask purpose (skipped in Mode 4)
 
 Before generating, ask the user:
 
@@ -388,7 +388,7 @@ Use the answer to weight what gets highlighted in the SKILL.md Core section.
 - Answer is **only** option 3 (reference) → `DEPTH=reference` — lean, fast-lookup chapters.
 - Answer includes option 1, 2, or 4 → `DEPTH=study` — deeper chapters with more worked detail, examples, and reasoning.
 
-`DEPTH` and `BOOK_TYPE` together set the per-chapter token budget in Step 7. Do **not** ask a separate "study vs reference" question — it is inferred here. (In Modes 2/3, where Step 4 is skipped, default `DEPTH=study`.)
+`DEPTH` and `BOOK_TYPE` together set the per-chapter token budget in Step 7. Do **not** ask a separate "study vs reference" question — it is inferred here. (In Mode 4, where Step 4 is skipped, default `DEPTH=study`.)
 
 ---
 
