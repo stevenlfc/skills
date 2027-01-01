@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/KnowifyLab/Understand-Anything",
-  "commit": "865ea118445ac0455f96ad2b2af037663e428c1b",
+  "commit": "c52a8315e7e6df3c56cac6313a3d3dd9cbd7900a",
   "pluginVersion": "2.10.8",
   "snapshot": "tracked-source-only",
   "skillsPath": "understand-anything-plugin/skills"
